@@ -2,8 +2,8 @@
 import { ATLAS } from './atlas.js';
 
 export const sheet = { img: null, tints: new Map(), url: 'assets/atlas.png' };
-export function loadSheet() {
-  return new Promise((ok, no) => { const i = new Image(); i.onload = () => { sheet.img = i; ok(); }; i.onerror = no; i.src = sheet.url; });
+export function loadSheet(url = sheet.url) {
+  return new Promise((ok, no) => { const i = new Image(); i.onload = () => { sheet.img = i; ok(); }; i.onerror = no; i.src = url; });
 }
 export function canvas(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); const x = c.getContext('2d'); x.imageSmoothingEnabled = false; return [c, x]; }
 // The whole sheet in one flat colour (hit flashes, outlines), or mixed with it.

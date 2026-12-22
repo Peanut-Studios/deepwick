@@ -15,6 +15,8 @@ const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if
 async function open(query = '', viewport = { width: 1280, height: 720 }, ctx = null) {
   const page = await (ctx || await browser.newContext({ viewport })).newPage();
   page.on('pageerror', (e) => errors.push(String(e))); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); page.on('requestfailed', (r) => errors.push(`request failed: ${r.url()}`));
+  // The same dice every time, so a failure can be repeated.
+  if (query) await page.addInitScript(() => { let a = 12345; Math.random = () => { a = (a * 16807) % 2147483647; return a / 2147483647; }; });
   await page.goto(base + query); await page.waitForSelector('body[data-ready="1"]', { timeout: 20000 });
   return page;
 }
@@ -70,7 +72,7 @@ try {
   await page.evaluate(() => { __pw.act.home(); for (let i = 0; i < 10; i++) __pw.frame(1 / 30); });
   for (const t of ['armory', 'heroes', 'book']) { await press(page, `[data-v="${t}"]`); await shot(`30-${t}`); }
   // A picture of a fight in every area, drawn frame by frame.
-  const scenes = await page.evaluate(async () => { const m = __pw.game.meta; m.camps = [1, 6, 11, 16]; return m.camps; });
+  const scenes = await page.evaluate(async () => { const m = __pw.game.meta; m.camps = [1, 6, 11, 16]; m.weapon = 'regular'; m.tree = { heart: 4, wick: 10 }; return m.camps; });
   for (const f of scenes) {
     const ok = await page.evaluate((floor) => {
       __pw.game.meta.camp = floor; __pw.start(floor + 40);

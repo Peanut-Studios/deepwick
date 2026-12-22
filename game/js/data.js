@@ -26,7 +26,7 @@ export const GOLD_GROWTH = 1.27;
 export const FOES = {
   tinyzombie: { name: 'Shambler', spr: 'tiny_zombie', r: 5, hp: 20, speed: 34, gold: 2, act: 'bite', range: 17, wind: 0.42, cd: 0.9, lore: 'Slow, sad and very many. Winds up before it bites.' },
   skelet: { name: 'Bone Thrower', spr: 'skelet', r: 5, hp: 17, speed: 30, gold: 3, act: 'shoot', shots: 1, bspeed: 92, keep: 78, wind: 0.6, cd: 1.7, lore: 'Aims where you stand. So stand somewhere else.' },
-  bat: { name: 'Cellar Bat', spr: 'bat', r: 5, hp: 11, speed: 52, gold: 2, act: 'lunge', range: 62, lunge: 190, wind: 0.42, cd: 1.6, fly: true, erratic: true, lore: 'Flutters, freezes, then dives in a straight line.' },
+  bat: { name: 'Cellar Bat', spr: 'bat', r: 7, hp: 11, speed: 52, gold: 2, act: 'lunge', range: 62, lunge: 190, wind: 0.42, cd: 1.6, fly: true, erratic: true, lore: 'Flutters, freezes, then dives in a straight line.' },
   zombie: { name: 'Grave Digger', spr: 'zombie', r: 6, hp: 48, speed: 22, gold: 5, act: 'slam', range: 30, area: 27, wind: 0.8, cd: 1.6, heavy: true, lore: 'Hits the whole circle on the floor. Step out, hit back.' },
   goblin: { name: 'Goblin Cutter', spr: 'goblin', r: 5, hp: 20, speed: 50, gold: 3, act: 'lunge', range: 54, lunge: 210, wind: 0.38, cd: 1.3, lore: 'Dashes along the line it shows you.' },
   slug: { name: 'Split Slug', spr: 'slug', r: 6, hp: 40, speed: 24, gold: 3, act: 'bite', range: 18, wind: 0.45, cd: 1.1, split: ['slugling', 3], lore: 'Cut it and you have three smaller problems.' },

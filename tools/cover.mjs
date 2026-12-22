@@ -10,7 +10,7 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 630, height: 500 } });
 page.on('pageerror', (e) => { console.error(e); process.exitCode = 1; });
 await page.goto(`http://127.0.0.1:${server.address().port}/tools/cover.html`);
-await page.waitForSelector('body[data-ready="1"]', { timeout: 15000 });
+await page.waitForSelector('body[data-ready="1"]', { timeout: 8000 });
 fs.mkdirSync('itch', { recursive: true });
 await page.screenshot({ path: 'itch/cover.png' });
 await browser.close();

@@ -75,6 +75,7 @@ function minimap(run) {
 }
 export function banner(title, sub, col = '') { const b = $('#banner'); b.innerHTML = `<h2 style="color:${col || '#f3e9da'}">${title}</h2><p>${sub}</p>`; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on'); }
 export function hint(html) { const h = $('#hint'); if (html) put(h, html); h.classList.toggle('on', !!html); }
+export function clearToasts() { $('#toasts').innerHTML = ''; }
 export function toast(html, col = '', ms = 2600) {
   const box = $('#toasts'); while (box.children.length > 2) box.firstChild.remove();
   const d = document.createElement('div'); d.className = 'toast'; if (col) d.style.setProperty('--c', col); d.innerHTML = html; box.append(d);

@@ -14,6 +14,9 @@ for f in game/js/*.js tests/*.mjs tools/*.mjs; do node --check "$f"; done
 echo "== playtest (rules + bot runs)"
 node tests/playtest.mjs
 
+echo "== sound check"
+node tools/audio_check.mjs
+
 echo "== web build"
 rm -rf build/web
 mkdir -p build/web

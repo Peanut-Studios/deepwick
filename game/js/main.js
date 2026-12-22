@@ -33,7 +33,7 @@ const veil = (fn) => { if (TEST) { fn(); return; } $('#veil').classList.add('on'
 function look() { const h = game.meta.hero; scene.look = HEROES[h].looks[game.meta.looks[h] || 0]; }
 function showHome() {
   screen = 'home'; run = null; paused = false; menu = '';
-  UI.modal(''); $('#hud').hidden = true; $('#home').hidden = false;
+  UI.modal(''); UI.clearToasts(); $('#hud').hidden = true; $('#home').hidden = false;
   makeCamp(); UI.drawHome(game);
   audio.song('village'); audio.fight(0);
 }
@@ -56,7 +56,7 @@ function startRun(seed) {
 }
 function endRun() {
   const res = game.endRun(); if (!res) return;
-  screen = 'result'; save(); audio.fight(0);
+  screen = 'result'; save(); audio.fight(0); UI.clearToasts();
   setTimeout(() => { if (screen === 'result') UI.modal(UI.resultHtml(res, game)); }, TEST ? 0 : res.how === 'fell' ? 900 : 300);
 }
 function syncOffer() { UI.modal(run.offer ? UI.offerHtml(run) : ''); }
