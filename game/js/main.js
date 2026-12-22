@@ -227,8 +227,8 @@ function paint(dt, live) {
 // ------------------------------------------------------------ start
 async function boot() {
   const saved = store.load();
-  await Promise.all([loadSheet(), document.fonts.load('20px Jacquard'), document.fonts.load('20px Pixelify'), document.fonts.load('17px Alegreya')]);
-  UI.setSheetSize(sheet.img.width, sheet.img.height);
+  await Promise.all([loadSheet(), document.fonts.load('20px Jacquard'), document.fonts.load('20px Jersey'), document.fonts.load('17px Alegreya')]);
+  UI.setSheetSize(sheet.img.width, sheet.img.height); UI.readPixels(sheet.img);
   try { Object.assign(opt, JSON.parse(localStorage.getItem(OPT_KEY) || '{}')); } catch { /* first visit */ }
   game = new Game((await saved)?.meta);
   scene = new Scene($('#scene')); applyOpt();

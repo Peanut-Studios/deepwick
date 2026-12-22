@@ -92,7 +92,7 @@ export class Audio {
       this.volumes(); if (this.want) this.song(this.want);
     } catch { this.ctx = null; }
   }
-  volumes(v) { if (v) this.vol = { ...this.vol, ...v }; if (this.ctx) { this.sfx.gain.value = this.vol.sfx ** 1.5 * 0.9; this.mus.gain.value = this.vol.music ** 1.5 * 0.75; } }
+  volumes(v) { if (v) this.vol = { ...this.vol, ...v }; if (this.ctx) { this.sfx.gain.value = this.vol.sfx ** 1.5 * 0.9; this.mus.gain.value = this.vol.music ** 1.5; } }
   play(k, { v = 1, rate = 1, pan = 0 } = {}) {
     const c = this.ctx; if (!c || c.state !== 'running' || !this.buf[k] || this.vol.sfx <= 0) return false;
     const t = c.currentTime; if (t - (this.last[k] ?? -9) < (GAP[k] ?? 0.02)) return false; this.last[k] = t;
@@ -178,7 +178,7 @@ export function renderSong(S, hot) {
   }
   return c.startRendering().then((b) => { // fold the ringing end onto the start, so the loop has no seam
     const d = b.getChannelData(0), n = Math.floor(len * rate), out = new Float32Array(n); out.set(d.subarray(0, n)); for (let i = n; i < d.length; i++) out[i - n] += d[i];
-    let p = 0; for (const x of out) p = Math.max(p, Math.abs(x)); const g = p > 0.8 ? 0.8 / p : 1; for (let i = 0; i < n; i++) out[i] *= g;
+    let p = 0; for (const x of out) p = Math.max(p, Math.abs(x)); const g = hot ? Math.min(1, 0.8 / p) : 0.5 / p; for (let i = 0; i < n; i++) out[i] *= g; // the calm layer has no drums: lift it
     const r = new AudioBuffer({ length: n, numberOfChannels: 1, sampleRate: rate }); r.copyToChannel(out, 0); return r;
   });
 }

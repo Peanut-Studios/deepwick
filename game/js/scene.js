@@ -217,7 +217,7 @@ export class Scene {
 
   lighting(run, cx, cy) {
     const x = this.lx, p = run.p, t = this.t, boss = run.fight?.room.type === 'boss';
-    const [r, g, b] = this.biome.ambient, k = boss ? 2.3 : this.home ? 2 : 1.25;
+    const [r, g, b] = this.biome.ambient, k = boss ? 2.3 : this.home ? 3.2 : 1.3;
     x.globalCompositeOperation = 'source-over'; x.fillStyle = `rgb(${r * k},${g * k},${b * k})`; x.fillRect(0, 0, this.lc.width, this.lc.height);
     x.globalCompositeOperation = 'lighter';
     const put = (wx, wy, rad, col, a = 1) => { const X = (wx - cx) / 2, Y = (wy - cy) / 2, R = rad / 2; if (X + R < 0 || Y + R < 0 || X - R > this.lc.width || Y - R > this.lc.height) return; x.globalAlpha = a; x.drawImage(light(col), Math.round(X - R), Math.round(Y - R), Math.round(R * 2), Math.round(R * 2)); };

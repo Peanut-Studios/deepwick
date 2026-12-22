@@ -14,7 +14,7 @@ function parse(str) {
 }
 
 export class SaveStore {
-  constructor({ key = 'core-sample.save', db = 'core-sample' } = {}) {
+  constructor({ key = 'deepwick.save', db = 'deepwick' } = {}) {
     this.key = key;
     this.prevKey = `${key}.prev`;
     this.dbName = db;
@@ -145,39 +145,4 @@ export class SaveStore {
     for (const k of [this.key, this.prevKey]) { try { globalThis.localStorage.removeItem(k); } catch { /* ignore */ } }
     await this._idbRun((st) => { st.delete('main'); st.delete('prev'); }).catch(() => null);
   }
-}
-
-// ---------------------------------------------------------------- save codes
-// "CS1." + base64(deflate-raw(json)) where CompressionStream exists, else "CS0." + base64(json).
-const b64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
-const unb64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
-async function pipe(bytes, Stream, fmt) {
-  const out = new Response(new Blob([bytes]).stream().pipeThrough(new Stream(fmt)));
-  return new Uint8Array(await out.arrayBuffer());
-}
-
-export async function encodeSave(obj) {
-  const { savedAt, sv, ...rest } = obj || {};
-  void savedAt; void sv;
-  const bytes = new TextEncoder().encode(JSON.stringify(rest));
-  if (typeof CompressionStream === 'function') {
-    try { return `CS1.${b64(await pipe(bytes, CompressionStream, 'deflate-raw'))}`; } catch { /* fall through */ }
-  }
-  return `CS0.${b64(bytes)}`;
-}
-
-// Returns a save object, or null if the code is not a valid save. Also accepts raw JSON.
-export async function decodeSave(code) {
-  const s = String(code || '').replace(/\s+/g, '');
-  if (!s) return null;
-  try {
-    if (s.startsWith('{')) return isSave(JSON.parse(s)) ? JSON.parse(s) : null;
-    const [tag, body] = [s.slice(0, 4), s.slice(4)];
-    let bytes;
-    if (tag === 'CS1.') bytes = await pipe(unb64(body), DecompressionStream, 'deflate-raw');
-    else if (tag === 'CS0.') bytes = unb64(body);
-    else return null;
-    const o = JSON.parse(new TextDecoder().decode(bytes));
-    return isSave(o) ? o : null;
-  } catch { return null; }
 }

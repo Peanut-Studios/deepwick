@@ -189,7 +189,7 @@ export class Run {
     const firstFloor = (f - 1) % 5 === 0;
     while (budget > 1.5 && kinds.length < 14) {
       const allowed = pool.filter(([k]) => FOES[k].gold <= budget + 1 && !(firstFloor && FOES[k].gold > 4)
-        && kinds.filter((x) => x === k).length < (k === 'necro' || k === 'shaman' || k === 'icezombie' ? 1 + (f > 14) : k === 'tentacle' || k === 'wogol' ? 2 : 5));
+        && kinds.filter((x) => x === k).length < (k === 'necro' || k === 'shaman' || k === 'icezombie' ? 1 + (f > 14) : k === 'sump' || k === 'wogol' ? 2 : 5));
       if (!allowed.length) break;
       let r = this.rng.next() * allowed.reduce((s, [, w]) => s + w, 0);
       const k = (allowed.find(([, w]) => (r -= w) < 0) || allowed[0])[0];

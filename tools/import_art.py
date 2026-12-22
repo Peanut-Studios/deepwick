@@ -1,14 +1,14 @@
 """Packs the game's sprites into game/assets/atlas.png and game/js/atlas.js.
 
 Sources (all CC0, see CREDITS.md), as unpacked folders:
-  python3 -I tools/import_art.py <0x72_DungeonTilesetII_v1.7> <0x72_DungeonTilesetII_sewers_v0.3> <punyworld-dungeon-tileset.png>
+  python3 -I tools/import_art.py <0x72_DungeonTilesetII_v1.7> <sBat_strip4.png> <punyworld-dungeon-tileset.png>
 Nothing is drawn here: sprites are copied, tiles are recoloured once per biome and a few weapons
 and monsters get a palette swap.
 """
 import colorsys, glob, os, re, sys
 from PIL import Image
 
-DT, SEW, PUNY = sys.argv[1:4]
+DT, BAT, PUNY = sys.argv[1:4]
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 frames = {}  # name -> [Image]
 
@@ -102,8 +102,19 @@ for n, k in (('idle', 'slug_idle'), ('run', 'slug_run')):
 for i in ('idle', 'run'):
     frames['warchief_' + i] = [recolor(f, hue(-110, 1.1, 1.15, only=(90, 200))) for f in frames['ogre_' + i]]
 
-frames['bat_idle'] = frames['bat_run'] = [load(f) for f in sorted(glob.glob(os.path.join(SEW, 'frames', 'bat_f*.png')))]
-frames['tentacle_idle'] = frames['tentacle_run'] = [load(f) for f in sorted(glob.glob(os.path.join(SEW, 'frames', 'tentacle-f*.png')))]
+# The bat: grey in the original, here in the dungeon's plum with the dark outline every other monster has.
+strip = load(BAT)
+def bat(i):
+    f = strip.crop((32 * i, 0, 32 * i + 32, 32))
+    f = recolor(f, lambda r, g, b: (r, g, b) if r > g * 2 or r < 20 else (r * 150 // 192, g * 92 // 192, b * 138 // 192))
+    box = f.getbbox(); f = f.crop((2, box[1], 30, box[3]))
+    out = Image.new('RGBA', (f.width + 2, f.height + 2), (0, 0, 0, 0))
+    edge = Image.new('RGBA', f.size, (34, 22, 38, 255))
+    for ox, oy in ((0, 1), (2, 1), (1, 0), (1, 2)):
+        out.paste(edge, (ox, oy), f.getchannel('A'))
+    out.paste(f, (1, 1), f.getchannel('A'))
+    return out
+frames['bat_idle'] = frames['bat_run'] = [bat(i) for i in range(4)]
 
 TILES = [f'floor_{i}' for i in range(1, 9)] + ['floor_stairs', 'floor_spikes_anim', 'hole', 'wall_mid', 'wall_hole_1', 'wall_hole_2',
          'wall_goo', 'wall_goo_base', 'wall_top_mid', 'wall_outer_mid_left', 'wall_outer_mid_right', 'wall_outer_top_left', 'wall_outer_top_right',

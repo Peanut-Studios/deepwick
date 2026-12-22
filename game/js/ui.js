@@ -10,8 +10,18 @@ export function spr(name, scale = 2, frame = 0, style = '') {
   const f = (ATLAS[name] || ATLAS[`${name}_idle`] || ATLAS.skull)[frame] || [0, 0, 1, 1];
   return `<i class="spr" style="width:${f[2] * scale}px;height:${f[3] * scale}px;background-position:-${f[0] * scale}px -${f[1] * scale}px;background-size:${SHEET.w * scale}px ${SHEET.h * scale}px;${style}"></i>`;
 }
+// Item sprites sit in a box with empty borders: icons use only the painted part, so they come out big.
+const tights = {};
+let pixels = null;
+export function readPixels(img) { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0); pixels = x.getImageData(0, 0, img.width, img.height); }
+function tight(name) {
+  if (tights[name]) return tights[name];
+  const [X, Y, W, H] = (ATLAS[name] || ATLAS.skull)[0]; let a = W, b = H, c = 0, d = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (pixels.data[((Y + y) * pixels.width + X + x) * 4 + 3] > 20) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x + 1); d = Math.max(d, y + 1); }
+  return (tights[name] = [X + a, Y + b, c - a, d - b]);
+}
 const fit = (name, max) => { const f = (ATLAS[name] || ATLAS.skull)[0]; return Math.max(1, Math.floor(max / Math.max(f[2], f[3]))); };
-export const icon = (name, max = 48) => spr(name, fit(name, max));
+export const icon = (name, max = 48) => { const f = tight(name), k = Math.max(1, Math.min(5, Math.floor(max / Math.max(f[2], f[3])))); return `<i class="spr" style="width:${f[2] * k}px;height:${f[3] * k}px;background-position:-${f[0] * k}px -${f[1] * k}px;background-size:${SHEET.w * k}px ${SHEET.h * k}px"></i>`; };
 const cache = new WeakMap();
 // Writes HTML only when it changed, so buttons are never replaced under the mouse.
 export function put(el, html) { if (cache.get(el) !== html) { cache.set(el, html); el.innerHTML = html; return true; } return false; }
@@ -80,7 +90,7 @@ export function drawHome(game) {
   const dots = { tree: can, armory: Object.values(m.news).some(Boolean), heroes: hero };
   const camps = BIOMES.map((b, i) => { const f = i * 5 + 1, ok = m.camps.includes(f); return `<button data-act="camp" data-v="${f}" class="${m.camp === f ? 'on' : ''}" ${ok ? '' : 'disabled'} data-tip="camp:${f}">${ok ? `Floor<b>${f}</b>` : 'Shut<b>?</b>'}</button>`; }).join('');
   put($('#home'), `<div class="left"><h1 class="logo">Deepwick</h1><p>One torch. One more floor.</p>
-    <div class="who"><h3>${h.name} ${m.best ? `<small style="font-size:15px;color:var(--dim)">deepest: floor ${m.best}</small>` : ''}</h3><p>${h.text}. Carries: <b style="color:${RARITY[w.rarity].color}">${w.name}</b></p>
+    <div class="who"><h3>${h.name} ${m.best ? `<small style="font-size:19px;color:var(--dim)">deepest: floor ${m.best}</small>` : ''}</h3><p>${h.text}. Carries: <b style="color:${RARITY[w.rarity].color}">${w.name}</b></p>
     ${m.camps.length > 1 ? `<div class="camps">${camps}</div>` : '<div style="height:16px"></div>'}<button class="btn go" data-act="descend">Descend<kbd>Enter</kbd></button></div></div>
     <div class="right"><div class="tabs">${Object.entries(TABS).map(([id, n]) => `<button class="tab ${view.tab === id ? 'on' : ''}" data-act="tab" data-v="${id}">${n}${dots[id] && view.tab !== id ? '<i class="dot"></i>' : ''}</button>`).join('')}<div class="bank">${spr('coin', 3)}<span id="bank">${fmt(m.gold)}</span></div><button class="btn small gear" data-act="settings">Menu</button></div>
     <div class="panel sheet">${{ tree, armory, heroes, book }[view.tab](game)}</div></div>`);
@@ -126,7 +136,7 @@ function book(game) {
 }
 
 // ---------------------------------------------------------------- choices
-export function modal(html) { const m = $('#modal'); if (!html) { m.hidden = true; cache.delete(m); m.innerHTML = ''; return; } put(m, `<div class="panel box">${html}</div>`); m.hidden = false; }
+export function modal(html) { const m = $('#modal'); if (!html) { m.hidden = true; cache.delete(m); m.innerHTML = ''; return; } put(m, `<div class="panel box">${html}</div>`); m.hidden = false; $('#banner').classList.remove('on'); }
 const weaponCard = (id, copies, tag = '') => {
   const w = WEAPONS[id], c = CLASSES[w.cls], r = RARITY[w.rarity], s = weaponStats(id, copies);
   return `<div class="pick" style="--c:${r.color}"><div class="lvl">${tag}</div><div class="pic">${icon(w.spr, 72)}</div><h3>${w.name}</h3><div class="lvl">${r.name} ${c.name.toLowerCase()}</div><p>${w.text || c.how}</p><div class="lvl">${s.dmg.toFixed(0)} damage, ${s.rate.toFixed(1)} per second</div></div>`;
@@ -146,7 +156,7 @@ export function offerHtml(run) {
     return `<h2>${WEAPONS[o.id].name}</h2><p class="sub">${o.fresh ? '<span class="badge">New</span> It is in your armory now, whatever you choose.' : `You had one already: it is 8% stronger for good (+${A[o.id] - 1}).`}</p><div class="versus">${weaponCard(run.p.weapon, A[run.p.weapon] || 1, 'In your hand')}${weaponCard(o.id, A[o.id], 'Found')}</div><div class="row"><button class="btn" data-act="choose" data-v="keep">Keep mine<kbd>1</kbd></button><button class="btn go" data-act="choose" data-v="take">Use the new one<kbd>2</kbd></button></div>`;
   }
   if (o.kind === 'shop') {
-    return `<h2>The Peddler</h2><p class="sub">"Gold weighs you down. Allow me." You carry <b style="color:var(--gold)">${fmt(run.gold)}</b>.</p><div class="picks">${o.shop.stock.map((s, i) => { const d = SHOP[s.id]; return `<button class="pick" data-act="choose" data-v="${s.id}" ${s.sold || run.gold < s.cost ? 'disabled style="opacity:.5"' : ''}><kbd>${i + 1}</kbd><div class="pic">${icon(d.icon, 64)}</div><h3>${d.name}</h3><p>${d.text}</p><div class="fuse" style="font:600 19px Pixelify">${s.sold ? 'Sold' : fmt(s.cost)}</div></button>`; }).join('')}</div><button class="btn" data-act="choose" data-v="close">Walk on<kbd>Esc</kbd></button>`;
+    return `<h2>The Peddler</h2><p class="sub">"Gold weighs you down. Allow me." You carry <b style="color:var(--gold)">${fmt(run.gold)}</b>.</p><div class="picks">${o.shop.stock.map((s, i) => { const d = SHOP[s.id]; return `<button class="pick" data-act="choose" data-v="${s.id}" ${s.sold || run.gold < s.cost ? 'disabled style="opacity:.5"' : ''}><kbd>${i + 1}</kbd><div class="pic">${icon(d.icon, 64)}</div><h3>${d.name}</h3><p>${d.text}</p><div class="fuse" style="font:600 23px Jersey">${s.sold ? 'Sold' : fmt(s.cost)}</div></button>`; }).join('')}</div><button class="btn" data-act="choose" data-v="close">Walk on<kbd>Esc</kbd></button>`;
   }
   if (o.kind === 'stairs') {
     const f = run.floor + 1, boss = f % 5 === 0, left = run.map.rooms.filter((r) => r.state === 'new').length;
