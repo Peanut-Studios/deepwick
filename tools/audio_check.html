@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Deepwick audio check</title>
+<style>body{font:16px sans-serif;background:#1b1426;color:#f3e9da;padding:20px}button{font-size:16px;margin:4px;padding:6px 12px}</style>
+</head><body>
+<!-- Used by tools/audio_check.mjs. Serve the repo root (node tools/serve.mjs . 8080) and open it to listen too. -->
+<h1>Deepwick sounds</h1><button id="unlock">Unlock</button><p id="list"></p><p id="songs"></p>
+<script>
+window.__starts = [];
+const orig = AudioBufferSourceNode.prototype.start;
+AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) { if (this.context instanceof AudioContext) window.__starts.push({ when, now: this.context.currentTime }); return orig.call(this, when, ...rest); };
+</script>
+<script type="module">
+import { Audio, SOUNDS, SONGS, renderSong } from '../game/js/audio.js';
+const audio = new Audio(); window.audio = audio; window.NAMES = Object.keys(SOUNDS); window.SONGS = Object.keys(SONGS);
+const db = (x) => 20 * Math.log10(Math.max(x, 1e-9));
+const level = (d, sr) => { let peak = 0, best = 0, acc = 0; const w = Math.floor(sr * 0.1); for (let i = 0; i < d.length; i++) { peak = Math.max(peak, Math.abs(d[i])); acc += d[i] * d[i]; if (i >= w) acc -= d[i - w] * d[i - w]; best = Math.max(best, acc / w); } let first = 0; while (first < d.length && Math.abs(d[first]) < 0.02) first++; return { peak: db(peak), loud: db(Math.sqrt(best)), first: (first / sr) * 1000 }; };
+window.renderAll = () => { const t = performance.now(); audio.render(); return performance.now() - t; };
+window.measure = (n) => level(audio.raw[n], 44100);
+window.measureSong = async (n, hot) => { const t = performance.now(), b = await renderSong(SONGS[n], hot), d = b.getChannelData(0); let s = 0; for (const x of d) s += x * x; return { ...level(d, b.sampleRate), rms: db(Math.sqrt(s / d.length)), seam: Math.abs(d[0] - d[d.length - 1]), ms: performance.now() - t, sec: b.duration }; };
+for (const n of window.NAMES) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => audio.play(n); document.getElementById('list').append(b); }
+for (const n of window.SONGS) for (const h of [0, 1]) { const b = document.createElement('button'); b.textContent = n + (h ? ' (fight)' : ''); b.onclick = () => { audio.song(n); setTimeout(() => audio.fight(h), 500); }; document.getElementById('songs').append(b); }
+document.getElementById('unlock').onclick = () => audio.unlock();
+document.body.dataset.ready = '1';
+</script></body></html>

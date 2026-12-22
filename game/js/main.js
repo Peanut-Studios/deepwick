@@ -1,0 +1,249 @@
+// Wires it together: input, the frame loop, saving, and what every click does.
+import { BIOMES, FOES, HEROES, WEAPONS, FUSIONS, RARITY, biomeOf, isBossFloor, fmt } from './data.js';
+import { Game } from './meta.js';
+import { Run } from './run.js';
+import { Scene } from './scene.js';
+import { loadSheet, sheet } from './pix.js';
+import { SaveStore } from './save.js';
+import { Audio } from './audio.js';
+import * as UI from './ui.js';
+
+const { $ } = UI;
+const params = new URLSearchParams(location.search);
+const TEST = params.has('test');
+const audio = new Audio();
+const store = new SaveStore({ key: 'deepwick.save.v1', db: 'deepwick' });
+const OPT_KEY = 'deepwick.options';
+const opt = { sfx: 0.8, music: 0.5, auto: false, shake: true, numbers: true, help: false };
+let game, scene, run = null, camp = null;
+let screen = 'boot';   // home | run | result
+let paused = false;    // a menu is open over the run
+let menu = '';         // which one
+const keys = new Set();
+const mouse = { x: innerWidth / 2, y: innerHeight / 2, down: false, seen: false };
+let dashWanted = 0;
+
+// ------------------------------------------------------------ saving
+const save = () => store.write(game.toJSON());
+function saveOpt() { try { localStorage.setItem(OPT_KEY, JSON.stringify(opt)); } catch { /* storage may be blocked */ } applyOpt(); }
+function applyOpt() { audio.volumes({ sfx: opt.sfx, music: opt.music }); if (scene) { scene.opts.shake = opt.shake; scene.opts.numbers = opt.numbers; } }
+
+// ------------------------------------------------------------ screens
+const veil = (fn) => { if (TEST) { fn(); return; } $('#veil').classList.add('on'); setTimeout(() => { fn(); $('#veil').classList.remove('on'); }, 210); };
+function look() { const h = game.meta.hero; scene.look = HEROES[h].looks[game.meta.looks[h] || 0]; }
+function showHome() {
+  screen = 'home'; run = null; paused = false; menu = '';
+  UI.modal(''); UI.clearToasts(); $('#hud').hidden = true; $('#home').hidden = false;
+  makeCamp(); UI.drawHome(game);
+  audio.song('village'); audio.fight(0);
+}
+// The village screen shows the first room of the chosen camp, with the hero waiting in it.
+function makeCamp() {
+  const kit = { ...game.kit(), startBoons: 0, armory: {} };
+  camp = new Run(kit, { seed: 11 + game.meta.camp, floor: game.meta.camp });
+  camp.p.aim = -0.35; look(); scene.snap = true; scene.lead = { x: 0, y: 0 };
+}
+function startRun(seed) {
+  audio.unlock();
+  veil(() => {
+    screen = 'run'; paused = false; menu = '';
+    run = game.startRun(seed); save(); look();
+    UI.modal(''); UI.resetHud(); $('#home').hidden = true; $('#hud').hidden = false; $('#tip').hidden = true;
+    scene.map = null; scene.offX = 0; scene.lead = { x: 0, y: 0 };
+    events();
+    if (!opt.help) { menu = 'help'; paused = true; UI.modal(UI.helpHtml()); } else syncOffer();
+  });
+}
+function endRun() {
+  const res = game.endRun(); if (!res) return;
+  screen = 'result'; save(); audio.fight(0); UI.clearToasts();
+  setTimeout(() => { if (screen === 'result') UI.modal(UI.resultHtml(res, game)); }, TEST ? 0 : res.how === 'fell' ? 900 : 300);
+}
+function syncOffer() { UI.modal(run.offer ? UI.offerHtml(run) : ''); }
+
+// ------------------------------------------------------------ what happened in the run
+function events() {
+  for (const e of run.drain()) {
+    if (e.t === 'floor') scene.paint(run);
+    scene.handle(e, run); audio.handle(e, run);
+    if (e.t === 'floor') {
+      const b = BIOMES[run.biome]; audio.song(b.id);
+      UI.banner(isBossFloor(e.floor) ? `Floor ${e.floor}` : (e.floor - 1) % 5 === 0 || e.floor === run.startFloor ? b.name : `Floor ${e.floor}`, isBossFloor(e.floor) ? 'Something big is breathing down here' : (e.floor - 1) % 5 === 0 || e.floor === run.startFloor ? b.sub : b.name, b.accent);
+    }
+    if (e.t === 'boss') UI.banner(FOES[e.id].name, FOES[e.id].title, '#ff9a8a');
+    if (e.t === 'gates') audio.fight(e.shut ? (run.fight?.room.type === 'boss' ? 1.25 : 1) : 0);
+    if (e.t === 'fusion') UI.toast(`<b>${FUSIONS[e.id].name}!</b> ${FUSIONS[e.id].text}`, '#ffd257', 4200);
+    if (e.t === 'torchlow') UI.toast('The torch is almost out', '#ff5a6a');
+    if (e.t === 'dark') UI.toast('Darkness. Find fire or the stairs, quickly', '#ff5a6a', 3600);
+    if (e.t === 'revive') UI.toast('Your spare candle flares up', '#ffd257');
+    if (e.t === 'sconce') { $('#torch').classList.add('gain'); setTimeout(() => $('#torch').classList.remove('gain'), 500); }
+    if (e.t === 'offer' && e.kind === 'weapon') game.meta.news[run.offer?.id] = 1;
+    if (e.t === 'bossdown') {
+      const b = game.bossDown(e.floor); save();
+      if (b.won) setTimeout(() => { if (run) { paused = true; menu = 'win'; audio.play('win'); UI.modal(UI.winHtml(game, run)); } }, TEST ? 0 : 1600);
+      else if (b.camp) UI.toast(`New camp: you can start from floor ${b.camp} now`, '#9be64a', 4600);
+    }
+    if (e.t === 'over') endRun();
+  }
+}
+
+// ------------------------------------------------------------ input
+const KEYMAP = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyJ: 'fire' };
+function readInput() {
+  const p = run.p, w = scene.toWorld(mouse.x, mouse.y);
+  const out = { mx: keys.has('right') - keys.has('left'), my: keys.has('down') - keys.has('up'), aim: Math.atan2(w.y - (p.y - 3), w.x - p.x), attack: mouse.down, dash: dashWanted > 0 };
+  if (opt.auto || keys.has('fire')) {
+    const c = run.cls, S = run.S, reach = c.range ? c.range * S.reach : c.reach * S.reach + (c.area ? c.area * S.reach : 6);
+    const f = run.nearest(p.x, p.y, Math.min(200, reach + 40));
+    if (f) { out.aim = Math.atan2(f.y - p.y, f.x - p.x); if (keys.has('fire') || Math.hypot(f.x - p.x, f.y - p.y) - f.r < reach) out.attack = true; } else if (!mouse.down) { if (out.mx || out.my) out.aim = Math.atan2(out.my, out.mx); else if (!mouse.seen) out.aim = p.aim; if (keys.has('fire')) out.attack = true; }
+  }
+  return out;
+}
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+  if (KEYMAP[e.code]) keys.add(KEYMAP[e.code]);
+  if (e.repeat) return;
+  audio.unlock();
+  const m = !$('#modal').hidden, hit = (sel) => { const b = $(sel); if (b && !b.disabled) { b.click(); return true; } return false; };
+  if (screen === 'run' && !paused && run.phase === 'play' && (e.code === 'Space' || e.code.startsWith('Shift'))) dashWanted = 0.12;
+  if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (screen === 'run' && run.offer && !menu) hit('#modal [data-v="close"]');
+    else if (menu === 'help') act.helpok(); else if (menu) act.unpause(); else if (screen === 'run' || screen === 'home') act.pause();
+  } else if (m && /^Digit[1-9]$/.test(e.code)) {
+    const list = [...document.querySelectorAll('#modal [data-act="choose"]')].filter((b) => b.querySelector('kbd')?.textContent === e.code[5]); if (list[0] && !list[0].disabled) list[0].click();
+  } else if (m && e.code === 'KeyR') { if (!hit('#modal [data-v="reroll"]')) hit('#modal [data-act="again"]'); } else if (e.code === 'Enter') {
+    if (m) { if (['help', 'win'].includes(menu)) hit('#modal .btn.go'); else if (screen === 'result') hit('#modal [data-act="home"]'); } else if (screen === 'home') act.descend();
+  }
+});
+addEventListener('keyup', (e) => { if (KEYMAP[e.code]) keys.delete(KEYMAP[e.code]); });
+addEventListener('blur', () => { keys.clear(); mouse.down = false; });
+addEventListener('pointermove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.seen = true; tip(e); });
+addEventListener('pointerdown', (e) => {
+  audio.unlock(); mouse.x = e.clientX; mouse.y = e.clientY;
+  if (screen !== 'run' || paused || run.phase !== 'play' || e.target.closest('button')) return;
+  if (e.button === 0) mouse.down = true;
+  if (e.button === 2) dashWanted = 0.12;
+});
+addEventListener('pointerup', (e) => { if (e.button === 0) mouse.down = false; });
+addEventListener('contextmenu', (e) => e.preventDefault());
+function tip(e) {
+  const el = e.target.closest?.('[data-tip]'), box = $('#tip');
+  if (!el) { box.hidden = true; return; }
+  UI.put(box, UI.tipHtml(el.dataset.tip, run)); box.hidden = false;
+  const r = box.getBoundingClientRect(); box.style.left = `${Math.min(innerWidth - r.width - 12, e.clientX + 16)}px`; box.style.top = `${Math.max(8, Math.min(innerHeight - r.height - 12, e.clientY + 18))}px`;
+}
+
+const act = {
+  descend() { if (screen === 'home') startRun(); },
+  again() { startRun(); },
+  home() { veil(showHome); },
+  tab(v) { UI.view.tab = v; if (v === 'armory') game.meta.news = {}; UI.view.pop = ''; UI.drawHome(game); },
+  node(v) {
+    UI.view.node = v; UI.view.pop = '';
+    if (game.buy(v)) { UI.view.pop = v; audio.play('buy', { v: 0.6 }); save(); makeCamp(); } else audio.play('no', { v: 0.4 });
+    UI.drawHome(game); return true;
+  },
+  weapon(v) { game.setWeapon(v); save(); makeCamp(); UI.drawHome(game); },
+  hero(v) { game.setHero(v); save(); makeCamp(); UI.drawHome(game); },
+  look(v) { game.meta.looks[v] = 1 - (game.meta.looks[v] || 0); save(); look(); UI.drawHome(game); },
+  buyhero(v) { if (game.buyHero(v)) { audio.play('boon', { v: 0.6 }); save(); makeCamp(); UI.drawHome(game); } return true; },
+  camp(v) { game.setCamp(Number(v)); save(); makeCamp(); UI.drawHome(game); },
+  choose(v) {
+    if (!run?.offer) return true;
+    const kind = run.offer.kind, ok = run.choose(v);
+    if (!ok) { audio.play('no', { v: 0.4 }); return true; }
+    events(); mouse.down = false;
+    if (screen === 'run') syncOffer();
+    if (kind === 'weapon' || kind === 'boon') save();
+    return true;
+  },
+  pause() { if (menu) return; menu = 'pause'; paused = true; UI.modal(UI.pauseHtml(opt, screen === 'run')); },
+  settings() { act.pause(); },
+  unpause() { menu = ''; paused = false; if (screen === 'run' && run.offer) syncOffer(); else UI.modal(''); },
+  helpok() { opt.help = true; saveOpt(); act.unpause(); UI.hint('Hold <kbd>left mouse</kbd> to attack, <kbd>Space</kbd> to dash'); setTimeout(() => UI.hint(''), 7000); },
+  opt(v) { opt[v] = !opt[v]; saveOpt(); UI.modal(UI.pauseHtml(opt, screen === 'run')); },
+  giveup() { UI.modal(UI.confirmHtml('Give up?', `You keep ${fmt(run.gold * run.kit.keep)} of your ${fmt(run.gold)} gold, as if you had fallen.`, 'giveupyes', 'Give up')); },
+  giveupyes() { menu = ''; paused = false; UI.modal(''); run.finish('fell'); events(); },
+  wipe() { UI.modal(UI.confirmHtml('Start over?', 'This deletes your gold, upgrades, weapons and heroes. It cannot be undone.', 'wipeyes', 'Delete everything')); },
+  async wipeyes() { await store.clear(); game = new Game(); save(); menu = ''; paused = false; showHome(); },
+  back() { UI.modal(UI.pauseHtml(opt, screen === 'run')); },
+};
+addEventListener('click', (e) => {
+  const b = e.target.closest?.('[data-act]'); if (!b || b.disabled) return;
+  if (!act[b.dataset.act](b.dataset.v)) audio.play('click', { v: 0.4 });
+});
+addEventListener('mouseover', (e) => {
+  const b = e.target.closest?.('.node'); if (!b || UI.view.node === b.dataset.v) return;
+  UI.view.node = b.dataset.v; $('#info').outerHTML = UI.nodeInfo(game, b.dataset.v);
+});
+addEventListener('input', (e) => { const k = e.target.dataset?.opt; if (k) { opt[k] = e.target.value / 100; saveOpt(); if (k === 'sfx') audio.play('coin', { v: 0.4 }); } });
+addEventListener('resize', () => { scene?.resize(); });
+document.addEventListener('visibilitychange', () => {
+  audio.sleep(document.hidden);
+  if (document.hidden) { mouse.down = false; keys.clear(); if (screen === 'run' && !paused && run?.phase === 'play' && !TEST) act.pause(); }
+});
+addEventListener('pagehide', () => { if (game) { if (run && !run.result) { /* leaving mid-delve counts as climbing out with half */ const g = Math.floor(run.gold * run.kit.keep); game.meta.gold += g; save(); game.meta.gold -= g; } else save(); } });
+
+// ------------------------------------------------------------ frames
+// Rules advance by the real time of each frame, so motion is even on any screen. Fast screens draw every
+// second or third refresh (never under 60 a second); menus and the village draw 30 times a second.
+let last = 0, tick = 0, refresh = 1 / 60;
+const stats = { frames: 0, draw: 0, worst: 0 };
+function advance(dt, input) {
+  dashWanted = Math.max(0, dashWanted - dt);
+  if (scene.freeze > 0) { scene.freeze -= dt; return; }
+  const n = Math.max(1, Math.ceil(dt * 60 - 0.2));
+  for (let i = 0; i < n && run && run.phase === 'play'; i++) { run.step(input, dt / n); if (input.dash && run.p.dashT > 0) { dashWanted = 0; input.dash = false; } }
+  if (run) { events(); if (run?.offer && !menu) { mouse.down = false; syncOffer(); } }
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (document.hidden || TEST) { last = now; return; }
+  const gap = (now - (frame.prev || now)) / 1000; frame.prev = now;
+  if (gap > 0.002 && gap < 0.05) refresh += (gap - refresh) * 0.05;
+  const live = screen === 'run' && !paused && run.phase === 'play';
+  const every = Math.max(1, Math.floor((live ? 1 / 58 : 1 / 29) / refresh));
+  if (++tick % every) return;
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  paint(dt, live);
+}
+function paint(dt, live) {
+  const t0 = performance.now();
+  if (live) advance(dt, readInput());
+  const r = run || (screen === 'home' ? camp : null) || paint.lastRun;
+  if (!r) return;
+  if (run) paint.lastRun = run;
+  if (screen === 'home') { camp.time += dt; const w = scene.w; scene.offX = Math.max(0, w / 2 - 175 / scene.scale); camp.p.y = camp.map.start.y; scene.offY = 14; camp.p.face = 1; }
+  scene.home = screen === 'home'; if (!scene.home) scene.offX = scene.offY = 0;
+  scene.weaponId = r.p.weapon; scene.axeOut = r.shots.some((s) => s.kind === 'axe');
+  const w = scene.toScreen(r.p.x, r.p.y);
+  scene.update(r, live || screen !== 'run' ? dt : 0, screen === 'run' ? { x: (mouse.x - w.x) / scene.scale, y: (mouse.y - w.y) / scene.scale } : null);
+  scene.draw(r);
+  if (screen === 'run' && run) UI.drawHud(run);
+  const ms = performance.now() - t0; stats.frames++; stats.draw += ms; stats.worst = Math.max(stats.worst, ms);
+}
+
+// ------------------------------------------------------------ start
+async function boot() {
+  const saved = store.load();
+  await Promise.all([loadSheet(), document.fonts.load('20px Jacquard'), document.fonts.load('20px Jersey'), document.fonts.load('17px Alegreya')]);
+  UI.setSheetSize(sheet.img.width, sheet.img.height); UI.readPixels(sheet.img);
+  try { Object.assign(opt, JSON.parse(localStorage.getItem(OPT_KEY) || '{}')); } catch { /* first visit */ }
+  game = new Game((await saved)?.meta);
+  scene = new Scene($('#scene')); applyOpt();
+  $('#torchIcon').outerHTML = UI.spr('torch', 2); $('#coinIcon').outerHTML = UI.spr('coin', 3);
+  showHome(); $('#boot').remove();
+  setTimeout(() => audio.render(), 60);
+  requestAnimationFrame(frame);
+  document.body.dataset.ready = '1';
+}
+// For the browser smoke test: read everything, move the clock by hand.
+window.__pw = {
+  get game() { return game; }, get run() { return run; }, get scene() { return scene; }, get screen() { return screen; }, get menu() { return menu; }, audio, stats, opt,
+  frame(dt = 1 / 60, input = null) { const live = screen === 'run' && !paused && run.phase === 'play'; if (live && input) { advance(dt, input); paint(0, false); if (screen === 'run') scene.update(run, dt, null); } else paint(dt, live); },
+  fast(steps, input) { for (let i = 0; i < steps && run?.phase === 'play'; i++) run.step(input(run), 1 / 60); if (run) { events(); if (run?.offer && !menu) syncOffer(); } },
+  home: () => UI.drawHome(game), start: (seed) => startRun(seed), act,
+};
+boot().catch((e) => { console.error(e); $('#boot').textContent = 'Deepwick could not start. Please reload the page.'; });
+void WEAPONS; void RARITY; void biomeOf;

@@ -1,0 +1,32 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Deepwick cover</title>
+<style>
+@font-face { font-family: Jacquard; src: url(../game/assets/fonts/Jacquard24-Regular.ttf); }
+@font-face { font-family: Jersey; src: url(../game/assets/fonts/Jersey10-Regular.ttf); }
+body { margin: 0; width: 630px; height: 500px; overflow: hidden; background: #0d0914; position: relative; }
+canvas { position: absolute; inset: 0; width: 630px; height: 500px; image-rendering: pixelated; }
+h1 { position: absolute; left: 0; right: 0; top: 2px; margin: 0; text-align: center; font: 400 178px/1 Jacquard; color: #ffe9a8; text-shadow: 0 5px 0 #c4501a, 0 10px 0 #3c140c, 0 0 50px #ff7a2e; letter-spacing: -3px; }
+p { position: absolute; left: 0; right: 0; bottom: 12px; margin: 0; text-align: center; font: 400 44px/1 Jersey; color: #fff3d0; text-shadow: 0 4px 0 #3c140c, 0 0 14px #000, 0 0 14px #000; }
+</style></head>
+<body><canvas id="c" width="126" height="100"></canvas><h1>Deepwick</h1><p>One torch. One more floor.</p>
+<script type="module">
+import { loadSheet, stand, tile, light, tint } from '../game/js/pix.js';
+await Promise.all([loadSheet('../game/assets/atlas.png'), document.fonts.load('178px Jacquard'), document.fonts.load('44px Jersey')]);
+const c = document.getElementById('c').getContext('2d'); c.imageSmoothingEnabled = false;
+for (let y = 0; y < 7; y++) for (let x = 0; x < 8; x++) tile(c, `t0_floor_${[1, 1, 1, 2, 1, 1, 4, 1, 1, 6, 1, 3, 1][(x * 5 + y * 3) % 13]}`, x * 16 - 1, y * 16 - 4);
+const X = 63, Y = 76;
+// Everything comes for the light.
+const mob = [['big_demon_idle', 107, 79, 1], ['big_zombie_idle', 18, 78, 0], ['skelet_idle', 38, 86, 0], ['orc_warrior_idle', 88, 87, 1], ['bat_idle', 28, 48, 0], ['bat_idle', 97, 47, 1]];
+for (const [n, x, y, flip] of mob) stand(c, n, 1, x, y, { flip: !!flip });
+stand(c, 'chest_full_open', 2, 116, 98); stand(c, 'coin', 0, 6, 97); stand(c, 'flask_big_red', 0, 14, 98);
+// darkness with one warm pool of light
+const [d, q] = (() => { const e = document.createElement('canvas'); e.width = 126; e.height = 100; return [e, e.getContext('2d')]; })();
+q.fillStyle = 'rgb(74,60,116)'; q.fillRect(0, 0, 126, 100); q.globalCompositeOperation = 'lighter';
+q.drawImage(light('255,206,140'), X - 74, Y - 86, 148, 148); q.drawImage(light('190,110,50'), X - 44, Y - 56, 88, 88);
+c.globalCompositeOperation = 'multiply'; c.drawImage(d, 0, 0); c.globalCompositeOperation = 'source-over';
+c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.55; c.drawImage(light('255,120,30'), X - 56, Y - 62, 112, 112); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+// a warm rim, so the hero is the first thing you see
+for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) stand(c, 'knight_m_idle', 0, X + ox, Y + 5 + oy, { img: tint('#ffcf6a') });
+stand(c, 'knight_m_idle', 0, X, Y + 5); stand(c, 'torch', 1, X - 11, Y - 3); stand(c, 'weapon_red_gem_sword', 0, X + 11, Y - 1);
+document.body.dataset.ready = '1';
+</script></body></html>

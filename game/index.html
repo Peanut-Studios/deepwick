@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deepwick</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="hud" hidden>
+  <div class="tl">
+    <div id="hearts"></div>
+    <div id="torch"><i class="spr" id="torchIcon"></i><div class="bar"><b id="torchFill"></b><u id="torchTip"></u></div><span id="torchNum"></span></div>
+    <div id="purse"><i class="spr" id="coinIcon"></i><span id="gold">0</span></div>
+    <div id="boons"></div>
+  </div>
+  <div class="tc"><div id="bossbar" hidden><span id="bossName"></span><div class="bar"><b id="bossFill"></b><em id="bossLag"></em></div></div></div>
+  <div class="tr">
+    <div class="mapbox"><div id="floorName"></div><canvas id="minimap"></canvas></div>
+    <button class="btn small" data-act="pause" title="Pause (Esc)">II</button>
+  </div>
+  <div class="bc"><div id="arms"></div></div>
+  <div id="banner"></div>
+  <div id="hint"></div>
+</div>
+<div id="home" hidden></div>
+<div id="modal" hidden></div>
+<div id="toasts"></div>
+<div id="tip" hidden></div>
+<div id="veil"></div>
+<div id="boot">Lighting the torches…</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
