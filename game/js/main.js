@@ -41,7 +41,8 @@ function showHome() {
 function makeCamp() {
   const kit = { ...game.kit(), startBoons: 0, armory: {} };
   camp = new Run(kit, { seed: 11 + game.meta.camp, floor: game.meta.camp });
-  camp.p.aim = -0.35; look(); scene.snap = true; scene.lead = { x: 0, y: 0 };
+  camp.p.aim = -0.35; camp.p.safe = 0; // else the hero would blink here forever: nothing counts down in the village
+  look(); scene.snap = true; scene.lead = { x: 0, y: 0 };
 }
 function startRun(seed) {
   audio.unlock();
@@ -186,10 +187,20 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('pagehide', () => { if (game) { if (run && !run.result) { /* leaving mid-delve counts as climbing out with half */ const g = Math.floor(run.gold * run.kit.keep); game.meta.gold += g; save(); game.meta.gold -= g; } else save(); } });
 
 // ------------------------------------------------------------ frames
-// Rules advance by the real time of each frame, so motion is even on any screen. Fast screens draw every
-// second or third refresh (never under 60 a second); menus and the village draw 30 times a second.
-let last = 0, tick = 0, refresh = 1 / 60;
-const stats = { frames: 0, draw: 0, worst: 0 };
+// Rules advance by the real time of each frame, so motion is even on any screen. A delve draws every refresh
+// (every second one above 170 Hz, or when a frame takes most of a refresh to draw); menus and the village draw
+// about 30 times a second. `share` changes rarely and never flips back and forth.
+let last = 0, tick = 0, refresh = 1 / 60, share = 1, heavy = 0;
+const gaps = [];
+// The screen's own rhythm: the middle of the last gaps between refreshes, so one late frame does not count.
+function learn(gap) {
+  if (gap < 0.002 || gap > 0.05) return;
+  gaps.push(gap); if (gaps.length < 40) return;
+  gaps.sort((a, b) => a - b); refresh = gaps[20]; gaps.length = 0;
+  heavy = stats.recent > refresh * 0.7 ? heavy + 1 : stats.recent < refresh * 0.3 ? Math.max(0, heavy - 0.1) : heavy;
+  share = refresh < 1 / 170 || (heavy >= 3 && refresh < 1 / 90) ? 2 : 1;
+}
+const stats = { frames: 0, draw: 0, worst: 0, recent: 0 };
 function advance(dt, input) {
   dashWanted = Math.max(0, dashWanted - dt);
   if (scene.freeze > 0) { scene.freeze -= dt; return; }
@@ -200,17 +211,19 @@ function advance(dt, input) {
 function frame(now) {
   requestAnimationFrame(frame);
   if (document.hidden || TEST) { last = now; return; }
-  const gap = (now - (frame.prev || now)) / 1000; frame.prev = now;
-  if (gap > 0.002 && gap < 0.05) refresh += (gap - refresh) * 0.05;
+  learn((now - (frame.prev || now)) / 1000); frame.prev = now;
   const live = screen === 'run' && !paused && run.phase === 'play';
-  const every = Math.max(1, Math.floor((live ? 1 / 58 : 1 / 29) / refresh));
+  const every = live ? share : Math.max(1, Math.floor(1 / 29 / refresh));
   if (++tick % every) return;
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  // Frames are shown on whole refreshes, whatever the timer says: its small noise must not move the hero unevenly.
+  let dt = (now - last) / 1000; last = now;
+  const whole = Math.max(1, Math.round(dt / refresh)) * refresh; if (Math.abs(whole - dt) < refresh * 0.3) dt = whole;
+  dt = Math.min(0.05, dt);
   paint(dt, live);
 }
 function paint(dt, live) {
   const t0 = performance.now();
-  if (live) advance(dt, readInput());
+  if (live) advance(dt, window.__pw.drive?.(run, dt) || readInput());
   const r = run || (screen === 'home' ? camp : null) || paint.lastRun;
   if (!r) return;
   if (run) paint.lastRun = run;
@@ -221,7 +234,7 @@ function paint(dt, live) {
   scene.update(r, live || screen !== 'run' ? dt : 0, screen === 'run' ? { x: (mouse.x - w.x) / scene.scale, y: (mouse.y - w.y) / scene.scale } : null);
   scene.draw(r);
   if (screen === 'run' && run) UI.drawHud(run);
-  const ms = performance.now() - t0; stats.frames++; stats.draw += ms; stats.worst = Math.max(stats.worst, ms);
+  const ms = performance.now() - t0; stats.frames++; stats.draw += ms; stats.worst = Math.max(stats.worst, ms); stats.recent += (ms / 1000 - stats.recent) * 0.05;
 }
 
 // ------------------------------------------------------------ start

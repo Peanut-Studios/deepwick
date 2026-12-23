@@ -5,6 +5,11 @@ export const sheet = { img: null, tints: new Map(), url: 'assets/atlas.png' };
 export function loadSheet(url = sheet.url) {
   return new Promise((ok, no) => { const i = new Image(); i.onload = () => { sheet.img = i; ok(); }; i.onerror = no; i.src = url; });
 }
+// Positions snap to screen pixels, not to sprite pixels: a sprite pixel is 3 or 4 screen pixels wide,
+// and snapping to that makes everything that moves wobble against the camera.
+let fine = 1;
+export const setFine = (scale) => { fine = scale; };
+export const snap = (v) => Math.round(v * fine) / fine;
 export function canvas(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); const x = c.getContext('2d'); x.imageSmoothingEnabled = false; return [c, x]; }
 // The whole sheet in one flat colour (hit flashes, outlines), or mixed with it.
 export function tint(color, mix = 1) {
@@ -23,27 +28,29 @@ export function stand(ctx, name, i, x, y, { flip = false, img = sheet.img, scale
   const f = frameOf(name, i); if (!f) return;
   const w = f[2] * scale, h = Math.round(f[3] * scale * sy);
   if (alpha !== 1) ctx.globalAlpha = alpha;
-  const X = Math.round(x - w / 2), Y = Math.round(y - h);
+  const X = snap(x - w / 2), Y = snap(y - h);
   if (flip) { ctx.save(); ctx.translate(X + w, Y); ctx.scale(-1, 1); ctx.drawImage(img, f[0], f[1], f[2], f[3], 0, 0, w, h); ctx.restore(); } else ctx.drawImage(img, f[0], f[1], f[2], f[3], X, Y, w, h);
   if (alpha !== 1) ctx.globalAlpha = 1;
 }
 export function tile(ctx, name, x, y, i = 0) { const f = frameOf(name, i); if (f) ctx.drawImage(sheet.img, f[0], f[1], f[2], f[3], x, y, f[2], f[3]); }
 
 export function disc(ctx, cx, cy, r, sy = 1) {
-  cx = Math.round(cx); cy = Math.round(cy);
+  cx = snap(cx); cy = snap(cy);
   const R = Math.round(r * sy);
   for (let y = -R; y <= R; y++) { const w = Math.round(Math.sqrt(Math.max(0, 1 - (y * y) / (R * R + 0.01))) * r); if (w > 0) ctx.fillRect(cx - w, cy + y, w * 2, 1); }
 }
 export function ring(ctx, cx, cy, r, sy = 1, gap = 0, turn = 0) {
+  cx = snap(cx); cy = snap(cy);
   const n = Math.max(8, Math.round(r * 6.3)); let lx = 1e9, ly = 0;
   for (let i = 0; i < n; i++) {
     if (gap && Math.floor(((i / n) * r * 6.3) / gap + turn) % 2) continue;
-    const a = (i / n) * 6.2832, x = Math.round(cx + Math.cos(a) * r), y = Math.round(cy + Math.sin(a) * r * sy);
+    const a = (i / n) * 6.2832, x = cx + Math.round(Math.cos(a) * r), y = cy + Math.round(Math.sin(a) * r * sy);
     if (x !== lx || y !== ly) ctx.fillRect(x, y, 1, 1); lx = x; ly = y;
   }
 }
 // Filled ring segment between two radii and two angles, pixel by pixel.
 export function sector(ctx, cx, cy, r0, r1, a, half) {
+  cx = snap(cx); cy = snap(cy);
   const c = Math.cos(a), s = Math.sin(a), k = Math.cos(Math.min(half, 3.1)), R = Math.ceil(r1);
   for (let y = -R; y <= R; y++) {
     let start = null;
@@ -51,7 +58,7 @@ export function sector(ctx, cx, cy, r0, r1, a, half) {
       const d2 = x * x + y * y, d = Math.sqrt(d2);
       const on = x <= R && d2 <= r1 * r1 && d2 >= r0 * r0 && (x * c + y * s) >= k * d;
       if (on && start === null) start = x;
-      if (!on && start !== null) { ctx.fillRect(Math.round(cx) + start, Math.round(cy) + y, x - start, 1); start = null; }
+      if (!on && start !== null) { ctx.fillRect(cx + start, cy + y, x - start, 1); start = null; }
     }
   }
 }
@@ -71,7 +78,7 @@ export function text(ctx, str, x, y, color, scale = 1) {
     }
     texts.set(k, c);
   }
-  ctx.drawImage(c, Math.round(x - (c.width * scale) / 2), Math.round(y - 3.5 * scale), c.width * scale, c.height * scale);
+  ctx.drawImage(c, snap(x - (c.width * scale) / 2), snap(y - 3.5 * scale), c.width * scale, c.height * scale);
 }
 // Light: warm bands that step down like the rest of the pixels.
 const lights = new Map();

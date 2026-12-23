@@ -84,6 +84,24 @@ try {
   }
   const st = await page.evaluate(() => ({ ...__pw.stats })); console.log(`     drawing takes ${(st.draw / st.frames).toFixed(2)} ms a frame here, without a graphics card`);
   check(st.draw / st.frames < 8, 'drawing is light');
+
+  // Smooth motion: walk right at three screen rates and read where the hero and the floor are drawn, in screen
+  // pixels. Snapping to big sprite pixels once made both jump back and forth by up to 3 (z: "doesnt feel that smooth").
+  for (const hz of [60, 75, 144]) {
+    const m = await page.evaluate((rate) => {
+      __pw.act.home(); __pw.game.meta.camps = [5]; __pw.game.meta.camp = 5; __pw.start(3); while (__pw.run.offer) __pw.act.choose(__pw.run.offer.picks[0]);
+      const r = __pw.run, S = __pw.scene, c = S.ctx, draw = c.drawImage, room = r.map.rooms.find((q) => q.type === 'boss'); room.state = 'done'; r.boons = {}; r.refresh(); r.p.x = room.x * 16 + 60; r.p.y = room.cy * 16 + 30.3;
+      let hero = 0, floor = 0; const px = () => S.el.getBoundingClientRect().width / S.el.width, move = () => new DOMMatrix(getComputedStyle(S.el).transform).e;
+      c.drawImage = function (img, ...a) { const t = c.getTransform(); if (img === S.ground) floor = (t.e + (a[4] - a[0]) * t.a) * px() + move(); else if (a.length === 8 && a[6] === 16 && a[7] === 28) hero = (t.e + a[4] * t.a) * px() + move(); return draw.call(c, img, ...a); };
+      const at = []; for (let i = 0; i < rate * 1.4; i++) { __pw.frame(1 / rate, { mx: 1, my: 0, aim: 0 }); if (i > rate * 0.8) at.push([hero, hero - floor]); }
+      delete c.drawImage; const spread = (k) => { const d = at.slice(1).map((v, i) => v[k] - at[i][k]); return Math.max(...d) - Math.min(...d); };
+      return { hero: spread(0), floor: spread(1), went: at[at.length - 1][1] - at[0][1] };
+    }, hz);
+    check(m.went > 100 && m.hero <= 1.01 && m.floor <= 1.01, `walking is even at ${hz} Hz (steps differ by ${m.hero.toFixed(1)} px on the screen, ${m.floor.toFixed(1)} over the floor)`);
+  }
+  // The hero in the village is drawn in every frame (it used to flash).
+  const seen = await page.evaluate(() => { __pw.act.home(); const S = __pw.scene, c = S.ctx, draw = c.drawImage; let n = 0; c.drawImage = function (img, ...a) { if (a.length === 8 && a[7] === 28) n++; return draw.call(c, img, ...a); }; for (let i = 0; i < 90; i++) __pw.frame(1 / 30); delete c.drawImage; return n; });
+  check(seen >= 90, `the hero stands in the village without flashing (${seen} of 90 frames)`);
   await page.context().close();
 
   // The real clock, real keys, a real mouse; then the save after a reload.
