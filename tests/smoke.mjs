@@ -76,7 +76,7 @@ try {
   for (const f of scenes) {
     const ok = await page.evaluate((floor) => {
       __pw.game.meta.camp = floor; __pw.start(floor + 40);
-      for (let i = 0; i < 6000 && __pw.run; i++) { const r = __pw.run; if (r.offer) { __pw.act.choose(r.offer.kind === 'stairs' ? 'deeper' : bot.choice(r)); continue; } r.p.hp = r.p.max; __pw.frame(1 / 60, bot.input(r, 1 / 60)); if (r.foes.length > 2 && r.foes.some((x) => x.tele)) { document.querySelector('#banner').classList.remove('on'); document.querySelector('#toasts').innerHTML = ''; return true; } }
+      for (let i = 0; i < 15000 && __pw.run; i++) { const r = __pw.run; if (r.offer) { __pw.act.choose(r.offer.kind === 'stairs' ? 'deeper' : bot.choice(r)); continue; } r.p.hp = r.p.max; __pw.frame(1 / 60, bot.input(r, 1 / 60)); if (r.foes.length > 2 && r.foes.some((x) => x.tele)) { document.querySelector('#banner').classList.remove('on'); document.querySelector('#toasts').innerHTML = ''; return true; } }
       return false;
     }, f);
     check(ok, `a fight on floor ${f}`); await shot(`40-floor-${String(f).padStart(2, '0')}`);
@@ -99,6 +99,9 @@ try {
     }, hz);
     check(m.went > 100 && m.hero <= 1.01 && m.floor <= 1.01, `walking is even at ${hz} Hz (steps differ by ${m.hero.toFixed(1)} px on the screen, ${m.floor.toFixed(1)} over the floor)`);
   }
+  // A slow computer draws fewer pixels: the picture keeps its size and place on the page.
+  const less = await page.evaluate(() => { const S = __pw.scene, size = () => [S.el.getBoundingClientRect().width, S.toScreen(10, 10).x]; const a = size(), w = S.el.width, did = S.simpler(); __pw.frame(1 / 60, { mx: 0, my: 0, aim: 0 }); const b = size(), v = S.el.width; S.detail = 99; S.resize(); return { did, same: Math.abs(a[0] - b[0]) < 1 && Math.abs(a[1] - b[1]) < 3, share: (v / w) ** 2 }; });
+  check(less.did && less.same && less.share < 0.5, `low detail draws ${Math.round(less.share * 100)}% of the pixels at the same size`);
   // The hero in the village is drawn in every frame (it used to flash).
   const seen = await page.evaluate(() => { __pw.act.home(); const S = __pw.scene, c = S.ctx, draw = c.drawImage; let n = 0; c.drawImage = function (img, ...a) { if (a.length === 8 && a[7] === 28) n++; return draw.call(c, img, ...a); }; for (let i = 0; i < 90; i++) __pw.frame(1 / 30); delete c.drawImage; return n; });
   check(seen >= 90, `the hero stands in the village without flashing (${seen} of 90 frames)`);

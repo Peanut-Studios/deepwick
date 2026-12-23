@@ -18,18 +18,23 @@ export class Scene {
     [this.lc, this.lx] = canvas(8, 8);
     this.parts = []; this.nums = []; this.fx = []; this.t = 0; this.shake = 0; this.freeze = 0;
     this.cam = { x: 0, y: 0 }; this.map = null; this.fade = new Map(); this.opts = { shake: true, numbers: true };
-    this.lead = { x: 0, y: 0 }; this.gateT = 1; this.punch = 0;
+    this.lead = { x: 0, y: 0 }; this.gateT = 1; this.punch = 0; this.detail = 99;
     this.resize();
   }
   resize() {
     const vw = innerWidth, vh = innerHeight;
     this.scale = Math.max(1, Math.floor(Math.min(vw / 400, vh / 225) + 0.02));
     this.w = Math.ceil(vw / this.scale) + 1; this.h = Math.ceil(vh / this.scale) + 1;
-    this.el.width = this.w * this.scale; this.el.height = this.h * this.scale; setFine(this.scale);
+    // How many canvas pixels one sprite pixel gets. Normally all of them; a slow computer gets fewer (`simpler`) and
+    // the page stretches the picture: the sprites look the same, only the steps of moving things are coarser.
+    this.Z = Math.min(this.scale, this.detail);
+    this.el.width = this.w * this.Z; this.el.height = this.h * this.Z; setFine(this.Z);
     this.el.style.width = `${this.w * this.scale}px`; this.el.style.height = `${this.h * this.scale}px`;
     this.ctx.imageSmoothingEnabled = false;
     [this.lc, this.lx] = canvas(this.w / 2 + 2, this.h / 2 + 2);
   }
+  // Draws a quarter to a half of the pixels it did. False when there is nothing left to save.
+  simpler() { const z = this.Z > 3 ? 3 : 2; if (z >= this.Z) return false; this.detail = z; this.resize(); return true; }
   // Screen position (CSS pixels) to world.
   toWorld(sx, sy) { return { x: sx / this.scale + this.cam.x, y: sy / this.scale + this.cam.y }; }
   toScreen(x, y) { return { x: (x - this.cam.x) * this.scale, y: (y - this.cam.y) * this.scale }; }
@@ -217,7 +222,7 @@ export class Scene {
     const c = this.ctx, p = run.p, t = this.t;
     const sh = this.shake, cxf = this.cam.x + (sh ? Math.sin(t * 91) * sh * 0.6 : 0), cyf = this.cam.y + (sh ? Math.cos(t * 77) * sh * 0.6 : 0);
     // Rounded together with the hero, so the hero stands still on the screen while the floor glides past.
-    const cx = snap(p.x) - snap(p.x - cxf), cy = snap(p.y) - snap(p.y - cyf), Z = this.scale;
+    const cx = snap(p.x) - snap(p.x - cxf), cy = snap(p.y) - snap(p.y - cyf), Z = this.Z;
     c.setTransform(Z, 0, 0, Z, 0, 0); c.globalAlpha = 1;
     c.fillStyle = this.biome.fog; c.fillRect(0, 0, this.w, this.h);
     c.translate(-cx, -cy);
