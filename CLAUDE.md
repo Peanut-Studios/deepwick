@@ -25,7 +25,7 @@ This repo is one small game made from the studio web template (`MiBingy/web-game
 - Every asset not made in this repo gets a line in `CREDITS.md` with its source and license. No asset without a known license.
 
 ## Balance
-- `node tools/balance.mjs [seed] [skill]` prints a bot game delve by delve; `node tools/sweep.mjs [seeds] [skills]` prints ending times. Run the sweep after any change to a number. The playtest pins the pace (35 to 130 minutes for bots of three skills).
+- `node tools/balance.mjs [seed] [skill]` prints a bot game delve by delve; `node tools/sweep.mjs [seeds] [skills]` prints ending times. Run the sweep after any change to a number. The playtest pins the pace (35 to 130 minutes for bots of three skills), and the last boss should beat the bots most of the time.
 
 ## Done means
 - `tools/verify.sh` passes: syntax check, the playtest (rules and bot runs), the web build (under 10 MB) and the browser smoke test, where the bot plays a whole run by clicking the real interface with no script errors.

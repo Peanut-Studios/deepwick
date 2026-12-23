@@ -17,10 +17,12 @@ Rules are pure and seeded and run in Node. The page only draws them and sends in
 | `main.js` | input, frame loop, saving, what each button does |
 
 ## Run
-- `step(input, dt)` with `input = { mx, my, aim, attack, dash }`. Only runs while `phase` is `play`.
-- A choice sets `offer` (`boon`, `weapon`, `shop`, `stairs`) and `phase` to its kind; answer with `choose(id)`. The world waits.
+- `step(input, dt)` with `input = { mx, my, aim, dist, attack, dash }` (`dist` is how far away the mouse is, for flasks). Only runs while `phase` is `play`.
+- A choice sets `offer` (`boon`, `weapon`, `shop`, `stairs`, `brazier`) and `phase` to its kind; answer with `choose(id)`. The world waits.
 - `drain()` returns what happened since the last call (`{ t: 'hit', ... }`). Drawing and sound listen to these and never change the run.
-- `result` is set when `phase` becomes `over`. `Game.endRun()` takes the loot home. `Game.bossDown(floor)` is called the moment a boss falls.
+- `result` is set when `phase` becomes `over`. `Game.endRun()` takes the loot home. `Game.bossDown(floor, boss)` is called the moment a boss falls. `how` is `left`, `fell` or `won` (climbing out of floor `LAST_FLOOR`).
+- `rank` counts steps of `STIR` seconds and sets `mood` (`MOODS`); boss health, rest and rage follow them. An area can have two bosses, so the floor picks one as `bossId`.
+- Saves are version 2. Version 1 camps (1, 6, 11, 16) are turned into the new ones in `meta.js`.
 
 ## Frames
 - The rules advance by the real time of each drawn frame, split in steps of at most about 1/60 s and rounded to whole screen refreshes. There is no fixed step and no clock-based cap, so motion is even on 60, 75 and 144 Hz screens.

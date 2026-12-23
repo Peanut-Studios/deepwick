@@ -1,5 +1,5 @@
 // Wires it together: input, the frame loop, saving, and what every click does.
-import { BIOMES, FOES, HEROES, WEAPONS, FUSIONS, RARITY, biomeOf, isBossFloor, fmt } from './data.js';
+import { BIOMES, FOES, HEROES, WEAPONS, FUSIONS, RARITY, MOODS, AREA, biomeOf, isBossFloor, fmt } from './data.js';
 import { Game } from './meta.js';
 import { Run } from './run.js';
 import { Scene } from './scene.js';
@@ -15,7 +15,7 @@ const audio = new Audio();
 const store = new SaveStore({ key: 'deepwick.save.v1', db: 'deepwick' });
 const OPT_KEY = 'deepwick.options';
 const opt = { sfx: 0.8, music: 0.5, auto: false, shake: true, numbers: true, help: false };
-let game, scene, run = null, camp = null;
+let game, scene, run = null, camp = null, firstWin = false;
 let screen = 'boot';   // home | run | result
 let paused = false;    // a menu is open over the run
 let menu = '';         // which one
@@ -58,7 +58,9 @@ function startRun(seed) {
 function endRun() {
   const res = game.endRun(); if (!res) return;
   screen = 'result'; save(); audio.fight(0); UI.clearToasts();
-  setTimeout(() => { if (screen === 'result') UI.modal(UI.resultHtml(res, game)); }, TEST ? 0 : res.how === 'fell' ? 900 : 300);
+  // The ending shows once, also when the hero falls on the way out after beating the last boss.
+  const show = () => { if (screen !== 'result') return; if (firstWin) { firstWin = false; menu = 'win'; UI.modal(UI.winHtml(game)); } else UI.modal(UI.resultHtml(res, game)); };
+  if (TEST) show(); else setTimeout(show, res.how === 'fell' ? 900 : 300);
 }
 function syncOffer() { UI.modal(run.offer ? UI.offerHtml(run) : ''); }
 
@@ -69,20 +71,26 @@ function events() {
     scene.handle(e, run); audio.handle(e, run);
     if (e.t === 'floor') {
       const b = BIOMES[run.biome]; audio.song(b.id);
-      UI.banner(isBossFloor(e.floor) ? `Floor ${e.floor}` : (e.floor - 1) % 5 === 0 || e.floor === run.startFloor ? b.name : `Floor ${e.floor}`, isBossFloor(e.floor) ? 'Something big is breathing down here' : (e.floor - 1) % 5 === 0 || e.floor === run.startFloor ? b.sub : b.name, b.accent);
+      UI.banner(isBossFloor(e.floor) ? `Floor ${e.floor}` : (e.floor - 1) % AREA === 0 || e.floor === run.startFloor ? b.name : `Floor ${e.floor}`, isBossFloor(e.floor) ? 'Something big is breathing down here' : (e.floor - 1) % AREA === 0 || e.floor === run.startFloor ? b.sub : b.name, b.accent);
     }
     if (e.t === 'boss') UI.banner(FOES[e.id].name, FOES[e.id].title, '#ff9a8a');
+    if (e.t === 'stir') UI.toast(`<b>The bosses are ${e.mood === 3 ? 'a nightmare' : MOODS[e.mood].name.toLowerCase()} now.</b> ${MOODS[e.mood].text}`, MOODS[e.mood].color, 3800);
+    if (e.t === 'lastlight') UI.banner('The last light', 'It puts out every torch in the hall. Not yours', '#ff6a3c');
+    if (e.t === 'spawn' && run.thiefRoom === run.fight?.room.id && !run.thiefTold) { run.thiefTold = true; UI.toast('<b>A lamp thief!</b> Catch it before it digs out, and its light is yours', '#ffd257', 4200); }
+    if (e.t === 'escape') UI.toast('The lamp thief got away', '#a99bb8');
+    if (e.t === 'blaze') UI.toast('<b>The brazier burns.</b> Your torch is as good as new', '#ffd257', 3600);
+    if (e.t === 'clean' && (opt.clean || 0) < 3) { opt.clean = (opt.clean || 0) + 1; saveOpt(); UI.toast(`<b>Not a scratch!</b> The torch flares up: ${e.s} s more`, '#ffd257', 3200); }
     if (e.t === 'gates') audio.fight(e.shut ? (run.fight?.room.type === 'boss' ? 1.25 : 1) : 0);
     if (e.t === 'fusion') UI.toast(`<b>${FUSIONS[e.id].name}!</b> ${FUSIONS[e.id].text}`, '#ffd257', 4200);
     if (e.t === 'torchlow') UI.toast('The torch is almost out', '#ff5a6a');
     if (e.t === 'dark') UI.toast('Darkness. Find fire or the stairs, quickly', '#ff5a6a', 3600);
     if (e.t === 'revive') UI.toast('Your spare candle flares up', '#ffd257');
-    if (e.t === 'sconce') { $('#torch').classList.add('gain'); setTimeout(() => $('#torch').classList.remove('gain'), 500); }
+    if (e.t === 'sconce' || e.t === 'blaze' || e.t === 'clean') { $('#torch').classList.add('gain'); setTimeout(() => $('#torch').classList.remove('gain'), 500); }
     if (e.t === 'offer' && e.kind === 'weapon') game.meta.news[run.offer?.id] = 1;
     if (e.t === 'bossdown') {
-      const b = game.bossDown(e.floor); save();
-      if (b.won) setTimeout(() => { if (run) { paused = true; menu = 'win'; audio.play('win'); UI.modal(UI.winHtml(game, run)); } }, TEST ? 0 : 1600);
-      else if (b.camp) UI.toast(`New camp: you can start from floor ${b.camp} now`, '#9be64a', 4600);
+      const b = game.bossDown(e.floor, e.boss); save();
+      if (b.won) firstWin = true;
+      if (b.camp) UI.toast(`${BIOMES[biomeOf(b.camp)].name} is open: you can start from floor ${b.camp} now`, '#9be64a', 4600);
     }
     if (e.t === 'over') endRun();
   }
@@ -92,11 +100,12 @@ function events() {
 const KEYMAP = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyJ: 'fire' };
 function readInput() {
   const p = run.p, w = scene.toWorld(mouse.x, mouse.y);
-  const out = { mx: keys.has('right') - keys.has('left'), my: keys.has('down') - keys.has('up'), aim: Math.atan2(w.y - (p.y - 3), w.x - p.x), attack: mouse.down, dash: dashWanted > 0 };
+  const aimAt = Math.hypot(w.y - p.y, w.x - p.x);
+  const out = { dist: aimAt, mx: keys.has('right') - keys.has('left'), my: keys.has('down') - keys.has('up'), aim: Math.atan2(w.y - (p.y - 3), w.x - p.x), attack: mouse.down, dash: dashWanted > 0 };
   if (opt.auto || keys.has('fire')) {
     const c = run.cls, S = run.S, reach = c.range ? c.range * S.reach : c.reach * S.reach + (c.area ? c.area * S.reach : 6);
     const f = run.nearest(p.x, p.y, Math.min(200, reach + 40));
-    if (f) { out.aim = Math.atan2(f.y - p.y, f.x - p.x); if (keys.has('fire') || Math.hypot(f.x - p.x, f.y - p.y) - f.r < reach) out.attack = true; } else if (!mouse.down) { if (out.mx || out.my) out.aim = Math.atan2(out.my, out.mx); else if (!mouse.seen) out.aim = p.aim; if (keys.has('fire')) out.attack = true; }
+    if (f) { out.dist = Math.hypot(f.y - p.y, f.x - p.x); out.aim = Math.atan2(f.y - p.y, f.x - p.x); if (keys.has('fire') || Math.hypot(f.x - p.x, f.y - p.y) - f.r < reach) out.attack = true; } else if (!mouse.down) { if (out.mx || out.my) out.aim = Math.atan2(out.my, out.mx); else if (!mouse.seen) out.aim = p.aim; if (keys.has('fire')) out.attack = true; }
   }
   return out;
 }
@@ -245,7 +254,7 @@ async function boot() {
   try { Object.assign(opt, JSON.parse(localStorage.getItem(OPT_KEY) || '{}')); } catch { /* first visit */ }
   game = new Game((await saved)?.meta);
   scene = new Scene($('#scene')); applyOpt();
-  $('#torchIcon').outerHTML = UI.spr('torch', 2); $('#coinIcon').outerHTML = UI.spr('coin', 3);
+  $('#torchIcon').outerHTML = UI.spr('torch', 2); $('#stirIcon').outerHTML = UI.spr('skull', 1.5); $('#coinIcon').outerHTML = UI.spr('coin', 3);
   showHome(); $('#boot').remove();
   setTimeout(() => audio.render(), 60);
   requestAnimationFrame(frame);

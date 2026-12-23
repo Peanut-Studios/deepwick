@@ -14,7 +14,7 @@ const part = (name) => console.log(`-- ${name}`);
 const DT = 1 / 60;
 const kitOf = (o = {}) => ({ ...new Game().kit(), ...o });
 // An open boss hall without its boss: a quiet place to test one thing.
-function arena(kit = {}, floor = 5) {
+function arena(kit = {}, floor = 6) {
   const run = new Run(kitOf({ torch: 9999, ...kit }), { seed: 4, floor });
   while (run.offer) run.choose(run.offer.picks[0]);
   const room = run.map.rooms.find((r) => r.type === 'boss'); room.state = 'fight'; run.fight = { room, waves: [['zombie']], t: 0 }; run.spawns.length = 0; run.nextWave = () => {};
@@ -33,7 +33,7 @@ for (const [id, n] of Object.entries(D.TREE)) { check(ATLAS[n.icon], `tree node 
 check(cells.size === D.TREE_IDS.length, 'no two tree nodes share a cell');
 
 part('floors');
-for (let floor = 1; floor <= 24; floor++) for (let s = 1; s <= 25; s++) {
+for (let floor = 1; floor <= D.LAST_FLOOR; floor++) for (let s = 1; s <= 25; s++) {
   const m = makeFloor(floor, makeRng(s * 101 + floor), { extraChest: 0.4 });
   const open = (x, y) => { const t = tileAt(m, x, y); return t !== WALL && t !== COLUMN; };
   const seen = new Set(), todo = [[Math.floor(m.start.x / 16), Math.floor(m.start.y / 16)]]; seen.add(todo[0].join());
@@ -49,7 +49,7 @@ part('every weapon hits, every boon and fusion runs');
 for (const id of D.WEAPON_IDS) {
   const run = arena({ weapon: id, armory: { [id]: 1 } });
   const f = run.addFoe('zombie', run.p.x + 20, run.p.y - 2, { hpMul: 50 }); f.stun = 99;
-  for (let i = 0; i < 180; i++) { f.stun = 99; run.step({ mx: 0, my: 0, aim: Math.atan2(f.y - run.p.y, f.x - run.p.x), attack: true }, DT); }
+  for (let i = 0; i < 180; i++) { f.stun = 99; run.step({ mx: 0, my: 0, aim: Math.atan2(f.y - run.p.y, f.x - run.p.x), dist: 20, attack: true }, DT); }
   check(f.hp < f.max, `${id} damages a foe in front (${(f.max - f.hp).toFixed(0)} in 3 s)`);
 }
 for (const id of D.BOON_IDS) for (const other of [null, ...D.BOON_IDS.filter((x) => Object.values(D.FUSIONS).some((f) => f.from.includes(id) && f.from.includes(x) && x !== id))]) {
@@ -65,7 +65,7 @@ part('every attack is announced');
 for (const [kind, d] of Object.entries(D.FOES)) {
   let worst = 9, hurts = 0;
   for (const side of [-1, 1]) {
-    const run = arena({}, d.boss ? 20 : 5); run.p.max = run.p.hp = 1e6;
+    const run = arena({}, d.boss ? 21 : 6); run.p.max = run.p.hp = 1e6;
     run.addFoe(kind, run.p.x + side * (d.keep || 26), run.p.y - 10);
     let warned = 0;
     for (let i = 0; i < 60 * 30; i++) {
@@ -78,6 +78,7 @@ for (const [kind, d] of Object.entries(D.FOES)) {
       run.drain();
     }
   }
+  if (kind === 'thief') { check(hurts === 0, 'the lamp thief only runs'); continue; }
   check(hurts > 0, `${kind} is a danger to somebody standing still`);
   check(worst >= 0.25, `${kind} warns at least a quarter second before it hurts (${worst.toFixed(2)} s)`);
 }
@@ -105,7 +106,7 @@ for (const bad of [null, 5, 'x', {}, { gold: NaN, tree: { nope: 3, might: 999 },
 part('pace (bots play whole games)');
 const games = [[1, 0.1], [2, 0.4], [3, 0.8]].map(([seed, skill]) => {
   const r = playGame(seed, skill, 200), first = r.runs[0], won = r.g.meta.won;
-  console.log(`   skill ${skill}: ${won ? 'finished' : 'NOT finished'} in ${r.minutes.toFixed(0)} min and ${r.delves} delves, bosses at ${[5, 10, 15, 20].map((f) => r.marks[f]?.toFixed(0) ?? '-').join(' / ')} min, first delve ${first.time.toFixed(0)} s`);
+  console.log(`   skill ${skill}: ${won ? 'finished' : 'NOT finished'} in ${r.minutes.toFixed(0)} min and ${r.delves} delves, bosses at ${[3, 6, 9, 12, 15, 18, 21].map((f) => r.marks[f]?.toFixed(0) ?? '-').join(' / ')} min, first delve ${first.time.toFixed(0)} s`);
   check(won, `the bot with skill ${skill} reaches the ending`);
   check(r.minutes > 35 && r.minutes < 130, `in 35 to 130 minutes (${r.minutes.toFixed(0)})`);
   check(r.delves >= 7, `over at least 7 delves (${r.delves})`);

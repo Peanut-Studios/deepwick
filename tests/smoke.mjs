@@ -51,7 +51,7 @@ try {
     if (Date.now() - started > 240000) throw new Error('the bot run takes too long');
     let s = await page.evaluate(() => peek());
     if (s.screen === 'run' && !s.offer && !s.menu) { await page.evaluate(() => play()); s = await page.evaluate(() => peek()); }
-    if (s.menu === 'win') { won = true; await page.waitForTimeout(250); await shot('20-win'); await press(page, '#modal [data-act="unpause"]'); break; }
+    if (s.menu === 'win') { won = true; await page.waitForTimeout(250); await shot('20-win'); await press(page, '#modal [data-act="home"]'); break; }
     if (s.offer) {
       if (!saw[s.offer]) { saw[s.offer] = 1; await page.waitForTimeout(250); await shot(`10-${s.offer}`); }
       const pick = await page.$(`#modal [data-v="${s.pick}"]`) ? s.pick : 'close';
@@ -68,11 +68,11 @@ try {
     }
   }
   check(won, `the bot finishes the game by clicking (${delves} delves, ${clicks} clicks)`);
-  check(['boon', 'weapon', 'shop', 'stairs', 'result'].every((k) => saw[k]), 'it met every kind of menu');
+  check(['boon', 'weapon', 'shop', 'stairs', 'brazier', 'result'].every((k) => saw[k]), 'it met every kind of menu');
   await page.evaluate(() => { __pw.act.home(); for (let i = 0; i < 10; i++) __pw.frame(1 / 30); });
   for (const t of ['armory', 'heroes', 'book']) { await press(page, `[data-v="${t}"]`); await shot(`30-${t}`); }
   // A picture of a fight in every area, drawn frame by frame.
-  const scenes = await page.evaluate(async () => { const m = __pw.game.meta; m.camps = [1, 6, 11, 16]; m.weapon = 'regular'; m.tree = { heart: 4, wick: 10 }; return m.camps; });
+  const scenes = await page.evaluate(async () => { const m = __pw.game.meta; m.camps = [1, 4, 7, 10, 13, 16, 19]; m.weapon = 'regular'; m.tree = { heart: 4, wick: 10 }; return m.camps; });
   for (const f of scenes) {
     const ok = await page.evaluate((floor) => {
       __pw.game.meta.camp = floor; __pw.start(floor + 40);
@@ -89,7 +89,7 @@ try {
   // pixels. Snapping to big sprite pixels once made both jump back and forth by up to 3 (z: "doesnt feel that smooth").
   for (const hz of [60, 75, 144]) {
     const m = await page.evaluate((rate) => {
-      __pw.act.home(); __pw.game.meta.camps = [5]; __pw.game.meta.camp = 5; __pw.start(3); while (__pw.run.offer) __pw.act.choose(__pw.run.offer.picks[0]);
+      __pw.act.home(); __pw.game.meta.camps = [3]; __pw.game.meta.camp = 3; __pw.start(3); while (__pw.run.offer) __pw.act.choose(__pw.run.offer.picks[0]);
       const r = __pw.run, S = __pw.scene, c = S.ctx, draw = c.drawImage, room = r.map.rooms.find((q) => q.type === 'boss'); room.state = 'done'; r.boons = {}; r.refresh(); r.p.x = room.x * 16 + 60; r.p.y = room.cy * 16 + 30.3;
       let hero = 0, floor = 0; const px = () => S.el.getBoundingClientRect().width / S.el.width, move = () => new DOMMatrix(getComputedStyle(S.el).transform).e;
       c.drawImage = function (img, ...a) { const t = c.getTransform(); if (img === S.ground) floor = (t.e + (a[4] - a[0]) * t.a) * px() + move(); else if (a.length === 8 && a[6] === 16 && a[7] === 28) hero = (t.e + a[4] * t.a) * px() + move(); return draw.call(c, img, ...a); };
@@ -125,7 +125,7 @@ try {
   // Nothing may stick out of the window at common sizes.
   for (const [w, h] of [[1280, 720], [1920, 1080], [960, 600]]) {
     const p = await open('?test', { width: w, height: h });
-    const out = await p.evaluate(() => { const g = __pw.game.meta; g.camps = [1, 6, 11, 16]; g.gold = 123456; const bad = []; const look = (name) => { for (const el of document.querySelectorAll('#home .btn, #home .tab, #home .bank, #home .camps button, #home .node, #modal .btn, #modal .pick, #modal h2')) { const r = el.getBoundingClientRect(); if (r.width && (r.left < 0 || r.right > innerWidth + 1 || r.top < -1 || (r.bottom > innerHeight + 1 && !el.closest('.scroll')))) bad.push(`${name}: ${el.className} ${Math.round(r.right)},${Math.round(r.bottom)}`); } }; __pw.act.home(); look('village'); __pw.act.pause(); look('menu'); __pw.act.unpause(); __pw.opt.help = true; __pw.start(3); const r = __pw.run; while (r.offer) r.choose(r.offer.picks[0]); for (const o of [{ kind: 'boon', why: 'angel' }, { kind: 'shop', shop: {} }, { kind: 'stairs' }]) { r.open(o); __pw.act.unpause(); look(o.kind); r.choose(o.kind === 'boon' ? r.offer.picks[0] : 'close'); } return bad; });
+    const out = await p.evaluate(() => { const g = __pw.game.meta; g.camps = [1, 4, 7, 10, 13, 16, 19]; g.gold = 123456; const bad = []; const look = (name) => { for (const el of document.querySelectorAll('#home .btn, #home .tab, #home .bank, #home .camps button, #home .node, #modal .btn, #modal .pick, #modal h2')) { const r = el.getBoundingClientRect(); if (r.width && (r.left < 0 || r.right > innerWidth + 1 || r.top < -1 || (r.bottom > innerHeight + 1 && !el.closest('.scroll')))) bad.push(`${name}: ${el.className} ${Math.round(r.right)},${Math.round(r.bottom)}`); } }; __pw.act.home(); look('village'); __pw.act.pause(); look('menu'); __pw.act.unpause(); __pw.opt.help = true; __pw.start(3); const r = __pw.run; while (r.offer) r.choose(r.offer.picks[0]); for (const o of [{ kind: 'boon', why: 'angel' }, { kind: 'shop', shop: {} }, { kind: 'stairs' }, { kind: 'brazier' }]) { r.open(o); __pw.act.unpause(); look(o.kind); r.choose(o.kind === 'boon' ? r.offer.picks[0] : 'close'); } return bad; });
     check(!out.length, `everything fits at ${w}x${h}${out.length ? `: ${out.slice(0, 4).join(' | ')}` : ''}`); await p.context().close();
   }
 } catch (e) { failures.push(String(e)); console.log(`FAIL ${e.stack}`); }

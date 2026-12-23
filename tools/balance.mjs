@@ -9,7 +9,7 @@ export function playGame(seed, skill, maxMin = 240, log = null) {
   while (!g.meta.won && t < maxMin * 60) {
     const run = g.startRun(seed * 1000 + n);
     const orig = run.emit.bind(run);
-    run.emit = (k, o) => { if (k === 'bossdown') { g.bossDown(o.floor); marks[o.floor] ??= (t + run.time) / 60; } if (k === 'hurt') { const why = o.dark ? 'dark' : run.lastHurt; hurts[why] = (hurts[why] || 0) + 1; } orig(k, o); };
+    run.emit = (k, o) => { if (k === 'bossdown') { g.bossDown(o.floor, o.boss); marks[o.floor] ??= (t + run.time) / 60; } if (k === 'hurt') { const why = o.dark ? 'dark' : run.lastHurt; hurts[why] = (hurts[why] || 0) + 1; } orig(k, o); };
     const hurts = {};
     playRun(run, bot);
     t += run.time + 14; n++;

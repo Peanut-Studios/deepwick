@@ -62,18 +62,30 @@ export const SOUNDS = {
   click: [0.06, (b) => tone(b, { f0: 880, f1: 620, len: 0.05, d: 0.015, v: 0.4, shape: 1 })],
   stairs: [0.8, (b) => { for (let i = 0; i < 5; i++) { hiss(b, { at: i * 0.12, len: 0.08, d: 0.022, v: 0.6 - i * 0.09, c0: 900 - i * 90, c1: 250 }); tone(b, { at: i * 0.12, f0: 120 - i * 9, f1: 60, len: 0.09, d: 0.035, v: 0.5 - i * 0.07 }); } }],
   roar: [1.1, (b) => { let ph = 0; for (let i = 0; i < b.length; i++) { const t = i / SR; ph += (78 + 30 * Math.sin(t * 5) + 18 * noise()) / SR; b[i] += ((ph % 1) * 2 - 1) * 0.55 * Math.min(1, t * 14) * Math.exp(-t * 2.6); } hiss(b, { len: 1, a: 0.05, d: 0.28, v: 0.55, c0: 1500, c1: 300 }); }],
+  disc: [0.22, (b) => { tone(b, { f0: 1250, f1: 1900, len: 0.18, a: 0.004, d: 0.06, v: 0.2, shape: 1, vib: 0.05 }); hiss(b, { len: 0.18, a: 0.004, d: 0.05, v: 0.6, c0: 6000, c1: 3000, hp: 1800 }); }],
+  flask: [0.2, (b) => { hiss(b, { len: 0.16, a: 0.006, d: 0.05, v: 0.7, c0: 1400, c1: 3600, hp: 300 }); tone(b, { f0: 520, f1: 760, len: 0.1, d: 0.04, v: 0.2, shape: 1 }); }],
+  bounce: [0.12, (b) => { tone(b, { f0: 1500, f1: 1100, len: 0.1, d: 0.025, v: 0.35, shape: 1 }); hiss(b, { len: 0.05, d: 0.012, v: 0.5, c0: 7000, c1: 3000, hp: 1200 }); }],
+  flood: [0.9, (b) => { hiss(b, { len: 0.85, a: 0.01, d: 0.25, v: 0.9, c0: 3800, c1: 260 }); tone(b, { f0: 90, f1: 36, len: 0.6, d: 0.2, v: 0.6 }); }],
+  breathe: [1.6, (b) => hiss(b, { len: 1.5, a: 0.06, d: 0.8, v: 0.9, c0: 500, c1: 2600 })],
+  beam: [0.8, (b) => { tone(b, { f0: 110, f1: 165, len: 0.75, a: 0.01, d: 0.4, v: 0.35, shape: 3, vib: 0.03 }); hiss(b, { len: 0.75, a: 0.01, d: 0.35, v: 0.5, c0: 2200, c1: 900 }); }],
+  gaze: [0.35, (b) => { tone(b, { f0: 1400, f1: 220, len: 0.3, d: 0.09, v: 0.35, shape: 3 }); hiss(b, { len: 0.2, d: 0.05, v: 0.4, c0: 6000, c1: 1500 }); }],
+  clean: [0.5, (b) => { hiss(b, { len: 0.35, a: 0.02, d: 0.1, v: 0.35, c0: 900, c1: 3200 }); chime(b, [76, 83], 0.06, { d: 0.12, v: 0.2 }); }],
+  stir: [1.3, (b) => { tone(b, { f0: 65, f1: 52, len: 1.2, a: 0.01, d: 0.45, v: 0.7, shape: 1 }); tone(b, { at: 0.02, f0: 69, f1: 55, len: 1.1, a: 0.01, d: 0.4, v: 0.45, shape: 3 }); }],
   win: [2.4, (b) => { chime(b, [60, 64, 67, 72, 67, 72, 76, 79, 84], 0.13, { d: 0.45, v: 0.22 }); tone(b, { f0: 131, len: 2.2, a: 0.02, d: 0.8, v: 0.3, shape: 1 }); }],
   fall: [1.5, (b) => { [64, 60, 57, 52].forEach((m, i) => tone(b, { at: i * 0.2, f0: mtof(m), len: 0.7, d: 0.24, v: 0.34, shape: 1 })); tone(b, { f0: 90, f1: 40, len: 0.8, d: 0.25, v: 0.45 }); }],
 };
-const GAP = { hit: 0.03, kill: 0.04, coin: 0.05, shoot: 0.06, crate: 0.05, parry: 0.05, burst: 0.05, boom: 0.06, block: 0.05, freeze: 0.08, spawn: 0.12, wind: 0.09, bolt: 0.09, slam: 0.06, click: 0.03 };
+const GAP = { hit: 0.03, kill: 0.04, coin: 0.05, shoot: 0.06, crate: 0.05, parry: 0.05, burst: 0.05, boom: 0.06, block: 0.05, freeze: 0.08, bounce: 0.07, spawn: 0.12, wind: 0.09, bolt: 0.09, slam: 0.06, click: 0.03 };
 
 // ---- music: [root note, scale steps, tempo, pattern feel]
 const SONGS = {
   village: { root: 50, scale: [0, 2, 3, 5, 7, 9, 10], bpm: 88, chords: [0, 3, 6, 4], warm: true },
+  garden: { root: 47, scale: [0, 2, 3, 5, 7, 9, 10], bpm: 96, chords: [0, 3, 4, 3], warm: true },
+  frost: { root: 52, scale: [0, 2, 3, 5, 7, 8, 10], bpm: 92, chords: [0, 5, 6, 4] },
+  chapel: { root: 48, scale: [0, 2, 3, 5, 7, 8, 11], bpm: 84, chords: [0, 3, 4, 0], warm: true },
   crypt: { root: 45, scale: [0, 2, 3, 5, 7, 8, 10], bpm: 100, chords: [0, 5, 3, 4] },
   sewers: { root: 43, scale: [0, 2, 3, 5, 7, 9, 10], bpm: 104, chords: [0, 3, 0, 6] },
   warrens: { root: 40, scale: [0, 1, 4, 5, 7, 8, 10], bpm: 112, chords: [0, 1, 0, 6] },
-  furnace: { root: 41, scale: [0, 1, 3, 5, 6, 8, 10], bpm: 120, chords: [0, 1, 4, 3] },
+  hell: { root: 38, scale: [0, 1, 3, 5, 6, 8, 10], bpm: 126, chords: [0, 1, 4, 3] },
 };
 
 export class Audio {
@@ -129,8 +141,10 @@ export class Audio {
       case 'crate': P('crate', 0.6); break; case 'chest': P('chest', 0.7); break; case 'gates': this.play(e.shut ? 'gate' : 'open', { v: 0.65 }); break;
       case 'spawn': P('spawn', e.boss ? 0.8 : 0.4, e.boss ? 0.6 : 1); break; case 'sconce': case 'relight': this.play('torch', { v: 0.75 }); break;
       case 'torchlow': this.play('low', { v: 0.7 }); break; case 'dark': this.play('dark', { v: 0.8 }); break; case 'boon': this.play('boon', { v: 0.6 }); break; case 'fusion': this.play('fusion', { v: 0.7 }); break;
-      case 'buy': case 'equip': case 'reroll': this.play('buy', { v: 0.55 }); break; case 'boss': case 'rage': case 'split': case 'mimic': this.play('roar', { v: 0.8, rate: e.t === 'mimic' ? 1.4 : 1 }); break;
+      case 'buy': case 'equip': case 'reroll': this.play('buy', { v: 0.55 }); break; case 'boss': case 'rage': case 'split': case 'lastlight': case 'mimic': this.play('roar', { v: 0.8, rate: e.t === 'mimic' ? 1.4 : 1 }); break;
       case 'bossdown': this.play('win', { v: 0.75 }); break; case 'revive': this.play('torch', { v: 1 }); break; case 'summon': case 'shield': P('spawn', 0.5, 1.4); break;
+      case 'clean': this.play('clean', { v: 0.5 }); break; case 'blaze': case 'trial': this.play('torch', { v: 1, rate: e.t === 'blaze' ? 0.8 : 1 }); if (e.t === 'blaze') this.play('boon', { v: 0.5 }); break; case 'escape': P('dash', 0.6, 0.6); break;
+      case 'bounce': P('bounce', e.mine ? 0.16 : 0.3); break; case 'flood': this.play('flood', { v: 0.8 }); break; case 'breathe': this.play('breathe', { v: 0.7 }); break; case 'beams': this.play('beam', { v: 0.7 }); break; case 'gaze': P('gaze', 0.5); break; case 'stir': this.play('stir', { v: 0.7 }); break;
       case 'blink': case 'burrow': case 'surface': P('dash', 0.4, 1.4); break; case 'lob': case 'leap': P('dash', 0.45, 0.8); break; case 'bite': P('dagger', 0.35, 0.8); break; case 'ward': P('block', 0.4, 1.3); break; case 'wardbreak': P('freeze', 0.7, 0.7); break;
       case 'over': this.play(e.how === 'fell' ? 'fall' : 'win', { v: 0.8 }); break; case 'floor': this.play('stairs', { v: 0.7 }); break;
       default:

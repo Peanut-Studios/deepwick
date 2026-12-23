@@ -1,5 +1,5 @@
 // Builds one dungeon floor from a seed: rooms on a grid, corridors, columns, props. Pure, no DOM.
-import { isBossFloor } from './data.js';
+import { isBossFloor, hasBrazier } from './data.js';
 
 export const CELL_W = 23, CELL_H = 16;
 export const WALL = 0, FLOOR = 1, COLUMN = 2, SPIKES = 3;
@@ -24,7 +24,7 @@ function carveRoom(m, room) {
 
 function roomFloor(floor, rng, extraChest) {
   const cols = floor < 4 ? 3 : 4, rows = 3;
-  const total = Math.min(9, 5 + (floor > 1) + (floor > 3) + (floor > 7) + (floor > 12) + rng.int(0, floor > 2 ? 1 : 0));
+  const total = Math.min(cols * rows - 1, 5 + hasBrazier(floor) + (floor > 1) + (floor > 3) + (floor > 9) + (floor > 15) + rng.int(0, floor > 2 ? 1 : 0));
   const m = blank(cols, rows);
   // Grow a tree of cells from a random edge cell. Longer branches are preferred, so floors wind.
   const cells = new Map();
@@ -58,6 +58,7 @@ function roomFloor(floor, rng, extraChest) {
   const leaf = (c) => c.links.length === 1;
   take('angel', leaf);
   take('chest', leaf);
+  if (hasBrazier(floor)) take('brazier', leaf);
   if (floor > 2 && rng.next() < 0.5 && free().length > 2) take('shop', leaf);
   if (rng.next() < extraChest && free().length > 2) take('chest', leaf);
   for (const c of free()) c.type = 'fight';
@@ -117,6 +118,7 @@ function furnish(m, room, rng, floor) {
   const mid = { x: room.cx * 16, y: (room.cy + 0.2) * 16 };
   if (room.type === 'stairs') m.props.push({ kind: 'stairs', room: room.id, x: mid.x + 8, y: mid.y + 8, open: false });
   if (room.type === 'angel') m.props.push({ kind: 'angel', room: room.id, x: mid.x, y: mid.y - 6 });
+  if (room.type === 'brazier') m.props.push({ kind: 'brazier', room: room.id, x: mid.x, y: mid.y - 4 });
   if (room.type === 'chest') m.props.push({ kind: 'chest', room: room.id, x: mid.x, y: mid.y - 4 });
   if (room.type === 'shop') m.props.push({ kind: 'shop', room: room.id, x: mid.x, y: mid.y - 8 });
 
@@ -133,7 +135,7 @@ function furnish(m, room, rng, floor) {
     if (pattern === 2) { col(room.cx - 3, t); col(room.cx + 3, t); col(room.cx - 3, b); col(room.cx + 3, b); }
     if (pattern === 3) { col(l, t); col(r, b); }
     if (pattern === 4) { col(r, t); col(l, b); col(room.cx + 3, room.cy + 2); }
-    if (floor > 5 && pattern === 0) {
+    if (floor > 4 && pattern === 0) {
       for (let i = 0; i < 6; i++) {
         const x = rng.int(room.x + 1, room.x + room.w - 2), y = rng.int(room.y + 1, room.y + room.h - 2);
         if (Math.abs(x - room.cx) > 1 && Math.abs(y - room.cy) > 1) put(m, x, y, SPIKES);
@@ -158,7 +160,7 @@ function furnish(m, room, rng, floor) {
   }
   if (spots.length > 2) {
     const a = spots[1 + rng.int(0, Math.max(0, Math.floor(spots.length / 2) - 2))];
-    const fuel = room.type !== 'start' && rng.next() < (big ? 0.28 : 0.4);
+    const fuel = room.type !== 'start' && rng.next() < (big ? 0.14 : 0.22);
     if (lit || fuel) m.props.push({ kind: 'sconce', room: room.id, x: a * 16 + 8, y: Y + 1, fuel, lit: lit && !fuel });
     if (lit) m.props.push({ kind: 'sconce', room: room.id, x: spots[spots.length - 2] * 16 + 8, y: Y + 1, fuel: false, lit: true });
   }
