@@ -52,6 +52,11 @@ kbd { font: 600 16px Jersey, monospace; background: #0006; padding: 1px 6px 2px;
 .mapbox { text-align: right; }
 #floorName { font: 600 19px Jersey; text-shadow: 0 2px 0 #000; margin-bottom: 5px; color: var(--dim); }
 #floorName b { color: var(--text); font-size: 25px; margin-right: 6px; }
+#stir { display: flex; align-items: center; justify-content: flex-end; gap: 6px; font: 600 18px Jersey; color: var(--c); text-shadow: 0 2px 0 #000; margin: -2px 0 6px; pointer-events: auto; }
+#stir .bar { width: 58px; height: 7px; }
+#stirFill { position: absolute; inset: 0; transform-origin: left; background: var(--c); }
+#stir.up { animation: pop 0.4s 2; }
+#bossName small { font: 600 21px Jersey; margin-left: 10px; }
 #minimap { image-rendering: pixelated; opacity: 0.86; }
 #hud .tc { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); }
 #bossbar { width: min(500px, 40vw); text-align: center; }

@@ -50,9 +50,12 @@ def hue(shift, sat=1.0, val=1.0, only=None):
 # Stone ramps per biome, dark to light. The pack's stone uses four browns.
 RAMPS = [
     [(24, 22, 38), (52, 50, 78), (84, 84, 122), (158, 166, 196)],     # Old Crypt: cold slate
-    [(14, 28, 30), (32, 58, 56), (58, 96, 82), (152, 186, 136)],      # Drowned Sewers: moss
+    [(22, 28, 18), (52, 64, 36), (90, 108, 56), (198, 202, 136)],     # Moss Graves: overgrown green
+    [(10, 24, 36), (22, 54, 70), (38, 92, 108), (136, 204, 200)],     # Drowned Sewers: deep teal
     [(34, 24, 28), (78, 56, 48), (126, 90, 66), (214, 172, 122)],     # Orc Warrens: warm clay
-    [(28, 14, 24), (66, 32, 46), (112, 48, 56), (222, 128, 92)],      # The Furnace: baked brick
+    [(26, 36, 60), (62, 88, 130), (116, 156, 194), (230, 246, 252)],  # Frozen Barracks: ice
+    [(46, 42, 52), (104, 96, 102), (164, 152, 142), (246, 234, 204)], # Fallen Chapel: marble
+    [(26, 8, 14), (70, 20, 26), (122, 38, 34), (240, 128, 62)],       # Hell: burnt brick
 ]
 
 
@@ -102,6 +105,52 @@ for n, k in (('idle', 'slug_idle'), ('run', 'slug_run')):
 for i in ('idle', 'run'):
     frames['warchief_' + i] = [recolor(f, hue(-110, 1.1, 1.15, only=(90, 200))) for f in frames['ogre_' + i]]
 
+
+def ghost(ramp):
+    """Three flat shades by brightness: the lost heroes of the chapel."""
+    def fn(r, g, b):
+        lum = 0.3 * r + 0.59 * g + 0.11 * b
+        return ramp[0] if lum < 45 else ramp[1] if lum < 95 else ramp[2] if lum < 165 else ramp[3]
+    return fn
+
+
+def variant(new, old, fn):
+    for a in ('idle', 'run'):
+        frames[f'{new}_{a}'] = [recolor(i, fn) for i in frames[f'{old}_{a}']]
+
+
+def ASH(r, g, b):
+    """The angel after the fall: grey-violet skin, blood-red wings, a halo that burns."""
+    if r + g + b < 130:
+        return r, g, b
+    if r > 235 and g > 235 or (r, g, b) == (202, 230, 245):
+        return (255, 116, 62) if r > 235 else (190, 44, 56)
+    if b < 80:
+        return (255, 214, 90) if r > 245 else (255, 120, 40)
+    if b > r:
+        return (64, 26, 52)
+    return (142, 104, 138) if r > 240 else (104, 70, 106)
+
+
+LOST = ghost([(24, 26, 44), (66, 82, 122), (126, 158, 190), (226, 244, 250)])
+variant('ashwing', 'angel', ASH)
+variant('mosser', 'zombie', hue(0, 1.0, 1.0))
+frames['mosser_idle'] = frames['mosser_run'] = [recolor(i, lambda r, g, b: (r * 6 // 10, min(255, g * 11 // 10 + 14), b * 5 // 10) if r + g + b > 130 else (r, g, b)) for i in frames['zombie_idle']]
+variant('gourd', 'pumpkin_dude', hue(70, 1.0, 0.95, only=(5, 60)))
+variant('hopper', 'swampy', hue(75, 1.1, 1.15))
+variant('broodling', 'slug', hue(-140, 0.9, 1.1))
+variant('cinderling', 'tiny_zombie', lambda r, g, b: (min(255, r * 12 // 10 + 60), g * 6 // 10 + 20, b * 4 // 10) if r + g + b > 130 else (r, g, b))
+for h, s in (('lostknight', 'knight_m'), ('lostarcher', 'elf_m'), ('lostmage', 'wizzard_m')):
+    variant(h, s, LOST)
+BLUE = lambda r, g, b: (r * 5 // 10, g * 8 // 10 + 20, min(255, b * 13 // 10 + 30)) if r + g + b > 130 else (r, g, b)
+GOLD = lambda r, g, b: (min(255, r * 12 // 10 + 40), min(255, g + 20), b * 4 // 10) if r + g + b > 170 else (r, g, b)
+VOID = ghost([(20, 10, 34), (74, 30, 118), (160, 70, 220), (246, 200, 255)])
+SUN = ghost([(70, 20, 16), (196, 74, 22), (255, 172, 50), (255, 248, 200)])
+for new, old, fn in (('icicle', 'knife', BLUE), ('boar_spear', 'spear', hue(0, 0.6, 0.9)), ('sunlance', 'spear', GOLD), ('longbow', 'bow', hue(90, 1, 1.05)),
+                     ('starstaff', 'red_magic_staff', hue(-90, 1, 1.1)), ('sunsword', 'knight_sword', SUN), ('voidhammer', 'big_hammer', VOID),
+                     ('voidbow', 'bow_2', VOID), ('voidstaff', 'green_magic_staff', VOID)):
+    frames['weapon_' + new] = [recolor(i, fn) for i in frames['weapon_' + old]]
+
 # The bat: grey in the original, here in the dungeon's plum with the dark outline every other monster has.
 strip = load(BAT)
 def bat(i):
@@ -115,6 +164,8 @@ def bat(i):
     out.paste(f, (1, 1), f.getchannel('A'))
     return out
 frames['bat_idle'] = frames['bat_run'] = [bat(i) for i in range(4)]
+variant('frostbat', 'bat', lambda r, g, b: (r * 7 // 10, min(255, g * 16 // 10 + 10), min(255, b * 15 // 10 + 20)) if r + g + b > 130 else (r, g, b))
+variant('sporebat', 'bat', lambda r, g, b: (r * 8 // 10, min(255, g * 16 // 10 + 10), b * 6 // 10) if r + g + b > 130 else (r, g, b))
 
 TILES = [f'floor_{i}' for i in range(1, 9)] + ['floor_stairs', 'floor_spikes_anim', 'hole', 'wall_mid', 'wall_hole_1', 'wall_hole_2',
          'wall_goo', 'wall_goo_base', 'wall_top_mid', 'wall_outer_mid_left', 'wall_outer_mid_right', 'wall_outer_top_left', 'wall_outer_top_right',
@@ -131,6 +182,12 @@ puny = load(PUNY)
 frames['torch'] = [puny.crop((256 + 16 * i, 0, 272 + 16 * i, 16)) for i in range(8)]
 for n, y in (('blue', 144), ('green', 160), ('purple', 176)):
     frames['portal_' + n] = [puny.crop((256 + 16 * i, y, 272 + 16 * i, y + 16)) for i in range(4)]
+frames['saw'] = [puny.crop((304 + 16 * i, 96, 320 + 16 * i, 112)) for i in range(4)]
+frames['shuriken'] = [puny.crop((256 + 16 * i, 96, 272 + 16 * i, 112)) for i in range(3)]
+frames['shuriken_void'] = [recolor(i, VOID) for i in frames['shuriken']]
+frames['beam'] = [puny.crop((256 + 16 * i, 64, 272 + 16 * i, 80)) for i in range(5)]
+frames['pot'] = [puny.crop((368, 304, 384, 320))]
+frames['idol_idle'] = frames['idol_run'] = [puny.crop((368, 288, 384, 304))]
 frames['key'] = [puny.crop((320 + 16 * i, 128, 336 + 16 * i, 144)) for i in range(6)]
 
 # ---- pack (shelves), identical images once

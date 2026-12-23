@@ -11,13 +11,16 @@ The torch is the clock. It burns down while you explore, kills and braziers feed
 - Hold to attack, never click fast. Move, aim, dash (no damage while dashing). "Aim for me" is a setting.
 - Every monster attack is announced by a shape on the floor or a visible bullet. The playtest checks this for each monster.
 - A floor has 5 to 9 rooms. Doors shut until the room is clear. One angel (pick 1 of 3 boons) and one chest per floor, sometimes a peddler who takes gold you still carry.
-- 20 floors, 4 areas of 5; the fifth is a boss: Mossback, the Slug Queen, Warchief Grubnak, Cinder Maw. Each boss opens a camp: start there next time with the boons you skipped. Cinder Maw is the ending; floors go on after it.
-- 7 weapon classes, 26 weapons. A found weapon is yours for good; finding it again makes it 8% stronger.
+- 21 floors, then the dungeon ends (z: "set a cap on the floors for now"). 7 areas of 3 floors, each with its own look, monsters and song; the third floor is a boss: Rattlebones, Mossback, Old Gulper or the Slug Queen, Mog and Grog, Warchief Grubnak, Sister Ember, Cinder Maw in Hell. Each boss opens a camp: start there next time with the boons you skipped.
+- Bosses grow with the floor and with time (z: "the longer you take the stronger they get"). Every 45 s in a delve adds health and takes away rest between attacks; their mood goes from drowsy to awake, furious and nightmare. The meter is under the floor name. Warnings never get shorter.
+- Cinder Maw is the ending and meant to be really hard: three phases, the last one in the dark. It drops a pile of gold and a mythic weapon, every time (5 mythics, found nowhere else).
+- Light has to be earned (z: "it shouldn't be easy but there should be a way to do it"): the great brazier on the first floor of an area (win the hardest fight of the floor for a full torch, or pay a heart for a part), the lamp thief on the second (catch it before it digs out), and a flare for clearing a room unhurt. Wall torches are rare.
+- 9 weapon classes, 45 weapons. A found weapon is yours for good; finding it again makes it 8% stronger.
 - 24 boons, 9 fusions of two boons. Gone after the delve.
-- Gold buys 26 permanent upgrades and 5 heroes (each has two looks, no difference in play).
+- Gold buys 38 permanent upgrades and 5 heroes (each has two looks, no difference in play).
 
 ## Pace
-Test bots finish in about 45 to 85 minutes and 9 to 25 delves. A first delve lasts 1 to 2 minutes, later ones 3 to 6.
+Test bots finish in about 45 to 95 minutes and 7 to 25 delves, and fall to Cinder Maw about three times out of four. A first delve lasts 1 to 2 minutes, later ones 3 to 6.
 
 ## Out of scope
-Inventory management, crafting, story scenes, online play, touch controls.
+Endless floors (for now), inventory management, crafting, story scenes, online play, touch controls.
