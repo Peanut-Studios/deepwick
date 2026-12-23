@@ -67,6 +67,7 @@ try {
       await press(page, '[data-act="descend"]'); clicks++; delves++;
     }
   }
+  if (!won) console.log('     stuck at', await page.evaluate(() => { const r = __pw.run; return JSON.stringify({ ...peek(), phase: r?.phase, fight: r?.fight && { room: r.fight.room.type, t: Math.round(r.fight.t), waves: r.fight.waves.length }, room: r?.roomId, at: r && [r.p.x, r.p.y].map(Math.round), weapon: r?.p.weapon, torch: r && Math.round(r.torch), hp: r?.p.hp, spawns: r?.spawns.length, foes: r?.foes.map((f) => [f.kind, Math.round(f.hp), f.state, Math.round(f.x), Math.round(f.y), !!f.hidden]) }); }));
   check(won, `the bot finishes the game by clicking (${delves} delves, ${clicks} clicks)`);
   check(['boon', 'weapon', 'shop', 'stairs', 'brazier', 'result'].every((k) => saw[k]), 'it met every kind of menu');
   await page.evaluate(() => { __pw.act.home(); for (let i = 0; i < 10; i++) __pw.frame(1 / 30); });
@@ -100,7 +101,7 @@ try {
     check(m.went > 100 && m.hero <= 1.01 && m.floor <= 1.01, `walking is even at ${hz} Hz (steps differ by ${m.hero.toFixed(1)} px on the screen, ${m.floor.toFixed(1)} over the floor)`);
   }
   // A slow computer draws fewer pixels: the picture keeps its size and place on the page.
-  const less = await page.evaluate(() => { const S = __pw.scene, size = () => [S.el.getBoundingClientRect().width, S.toScreen(10, 10).x]; const a = size(), w = S.el.width, did = S.simpler(); __pw.frame(1 / 60, { mx: 0, my: 0, aim: 0 }); const b = size(), v = S.el.width; S.detail = 99; S.resize(); return { did, same: Math.abs(a[0] - b[0]) < 1 && Math.abs(a[1] - b[1]) < 3, share: (v / w) ** 2 }; });
+  const less = await page.evaluate(() => { const S = __pw.scene, size = () => [S.el.getBoundingClientRect().width, S.toScreen(10, 10).x]; const a = size(), w = S.el.width, did = S.simpler(), b = size(), v = S.el.width; __pw.frame(1 / 60, { mx: 0, my: 0, aim: 0 }); S.detail = 99; S.resize(); return { did, same: Math.abs(a[0] - b[0]) < 1 && Math.abs(a[1] - b[1]) < 3, share: (v / w) ** 2 }; });
   check(less.did && less.same && less.share < 0.5, `low detail draws ${Math.round(less.share * 100)}% of the pixels at the same size`);
   // The hero in the village is drawn in every frame (it used to flash).
   const seen = await page.evaluate(() => { __pw.act.home(); const S = __pw.scene, c = S.ctx, draw = c.drawImage; let n = 0; c.drawImage = function (img, ...a) { if (a.length === 8 && a[7] === 28) n++; return draw.call(c, img, ...a); }; for (let i = 0; i < 90; i++) __pw.frame(1 / 30); delete c.drawImage; return n; });

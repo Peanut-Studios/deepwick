@@ -197,7 +197,7 @@ addEventListener('pagehide', () => { if (game) { if (run && !run.result) { /* le
 
 // ------------------------------------------------------------ frames
 // Rules advance by the real time of each frame, so motion is even on any screen. A delve draws every refresh
-// (every second one above 170 Hz, or when a frame takes most of a refresh to draw); menus and the village draw
+// (every second one above 170 Hz, or when even the simplest drawing takes most of a refresh); menus and the village draw
 // about 30 times a second. `share` changes rarely and never flips back and forth.
 let last = 0, tick = 0, refresh = 1 / 60, best = 1, share = 1, heavy = 0, slow = 0;
 const gaps = [];
@@ -206,13 +206,14 @@ function learn(gap) {
   if (gap < 0.002 || gap > 0.2) return;
   gaps.push(gap); if (gaps.length < 40) return;
   gaps.sort((a, b) => a - b); refresh = gaps[20]; const late = gaps[34] > refresh * 1.5; gaps.length = 0;
-  heavy = stats.recent > refresh * 0.7 ? heavy + 1 : stats.recent < refresh * 0.3 ? Math.max(0, heavy - 0.1) : heavy;
-  share = refresh < 1 / 170 || (heavy >= 3 && refresh < 1 / 90) ? 2 : 1;
-  // The browser calls less often than this screen can: painting is too slow here (often a browser without its graphics
-  // card), or one frame in seven comes late. Draw fewer pixels. `best` is the quickest rhythm seen, mostly from the menus, and no screen is below 50 Hz.
-  best = Math.min(best, refresh); const live = screen === 'run' && !paused;
-  slow = live && (late || refresh > Math.min(best * 1.5, 1 / 48)) ? slow + 1 : 0;
-  if (slow >= 2) { slow = 0; scene.simpler(); }
+  best = Math.min(best, refresh); const live = screen === 'run' && !paused; if (!live) return;
+  // Too slow: painting takes over half of a refresh (Firefox paints inside our own frame), or the browser calls late or
+  // less often than this screen can (`best` is the quickest rhythm seen, and no screen is below 50 Hz). First draw
+  // fewer pixels. Only when that is used up draw every second refresh: halving the frame rate is what people notice.
+  slow = late || stats.recent > refresh * 0.5 || refresh > Math.min(best * 1.5, 1 / 48) ? slow + 1 : 0;
+  if (slow >= 2 && scene.simpler()) { slow = 0; heavy = 0; stats.recent = 0; }
+  heavy = stats.recent > refresh * 0.8 ? heavy + 1 : stats.recent < refresh * 0.6 ? Math.max(0, heavy - 0.5) : heavy;
+  share = refresh < 1 / 170 || (heavy >= 4 && refresh < 1 / 90) ? 2 : 1;
 }
 const stats = { frames: 0, draw: 0, worst: 0, recent: 0 };
 // One line in the menu for when it feels slow: how often it draws, in how much detail, and with what.
