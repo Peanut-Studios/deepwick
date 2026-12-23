@@ -23,9 +23,11 @@ Rules are pure and seeded and run in Node. The page only draws them and sends in
 - `result` is set when `phase` becomes `over`. `Game.endRun()` takes the loot home. `Game.bossDown(floor)` is called the moment a boss falls.
 
 ## Frames
-- The rules advance by the real time of each drawn frame, split in steps of at most 1/60 s. There is no fixed step and no clock-based cap, so motion is even on 60, 75 and 144 Hz screens.
-- Fast screens draw every second or third refresh, never under about 60 a second. Menus and the village draw 30 a second, a hidden tab nothing.
-- The canvas is about 400x225 pixels scaled by a whole number. The camera's fraction moves the canvas with CSS, so slow scrolling is smooth. The floor is painted once; darkness is a half-size light map multiplied on top.
+- The rules advance by the real time of each drawn frame, split in steps of at most about 1/60 s and rounded to whole screen refreshes. There is no fixed step and no clock-based cap, so motion is even on 60, 75 and 144 Hz screens.
+- A delve draws every refresh, or every second one above 170 Hz or when a frame takes most of a refresh. Menus and the village draw about 30 a second, a hidden tab nothing.
+- The canvas has the window's size and draws sprites at a whole-number scale (3 at 1280x720). Positions snap to screen pixels (`snap` in `pix.js`), never to sprite pixels: that made the hero and the floor wobble against each other by up to 3 pixels. The camera is rounded together with the hero. The smoke test checks the steps at three screen rates.
+- The floor is painted once; darkness is a half-size light map on the floor's own grid, multiplied on top.
+- Hit pauses and camera shake only for elites, bosses and getting hurt: on every hit they read as stutter.
 
 ## Page hooks for the smoke test
 `window.__pw`: `game`, `run`, `scene`, `screen`, `menu`, `stats`, `opt`, `act`, `start(seed)`, `fast(steps, input)`, `frame(dt, input)`. With `?test` in the address the clock stands still and only `frame` and `fast` move it.
