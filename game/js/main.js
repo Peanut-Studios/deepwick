@@ -168,16 +168,16 @@ const act = {
     if (kind === 'weapon' || kind === 'boon') save();
     return true;
   },
-  pause() { if (menu) return; menu = 'pause'; paused = true; UI.modal(UI.pauseHtml(opt, screen === 'run')); },
+  pause() { if (menu) return; menu = 'pause'; paused = true; UI.modal(UI.pauseHtml(opt, screen === 'run', frameInfo())); },
   settings() { act.pause(); },
   unpause() { menu = ''; paused = false; if (screen === 'run' && run.offer) syncOffer(); else UI.modal(''); },
   helpok() { opt.help = true; saveOpt(); act.unpause(); UI.hint('Hold <kbd>left mouse</kbd> to attack, <kbd>Space</kbd> to dash'); setTimeout(() => UI.hint(''), 7000); },
-  opt(v) { opt[v] = !opt[v]; saveOpt(); UI.modal(UI.pauseHtml(opt, screen === 'run')); },
+  opt(v) { opt[v] = !opt[v]; saveOpt(); UI.modal(UI.pauseHtml(opt, screen === 'run', frameInfo())); },
   giveup() { UI.modal(UI.confirmHtml('Give up?', `You keep ${fmt(run.gold * run.kit.keep)} of your ${fmt(run.gold)} gold, as if you had fallen.`, 'giveupyes', 'Give up')); },
   giveupyes() { menu = ''; paused = false; UI.modal(''); run.finish('fell'); events(); },
   wipe() { UI.modal(UI.confirmHtml('Start over?', 'This deletes your gold, upgrades, weapons and heroes. It cannot be undone.', 'wipeyes', 'Delete everything')); },
   async wipeyes() { await store.clear(); game = new Game(); save(); menu = ''; paused = false; showHome(); },
-  back() { UI.modal(UI.pauseHtml(opt, screen === 'run')); },
+  back() { UI.modal(UI.pauseHtml(opt, screen === 'run', frameInfo())); },
 };
 addEventListener('click', (e) => {
   const b = e.target.closest?.('[data-act]'); if (!b || b.disabled) return;
@@ -197,19 +197,32 @@ addEventListener('pagehide', () => { if (game) { if (run && !run.result) { /* le
 
 // ------------------------------------------------------------ frames
 // Rules advance by the real time of each frame, so motion is even on any screen. A delve draws every refresh
-// (every second one above 170 Hz, or when a frame takes most of a refresh to draw); menus and the village draw
+// (every second one above 170 Hz, or when even the simplest drawing takes most of a refresh); menus and the village draw
 // about 30 times a second. `share` changes rarely and never flips back and forth.
-let last = 0, tick = 0, refresh = 1 / 60, share = 1, heavy = 0;
+let last = 0, tick = 0, refresh = 1 / 60, best = 1, share = 1, heavy = 0, slow = 0;
 const gaps = [];
 // The screen's own rhythm: the middle of the last gaps between refreshes, so one late frame does not count.
 function learn(gap) {
-  if (gap < 0.002 || gap > 0.05) return;
+  if (gap < 0.002 || gap > 0.2) return;
   gaps.push(gap); if (gaps.length < 40) return;
-  gaps.sort((a, b) => a - b); refresh = gaps[20]; gaps.length = 0;
-  heavy = stats.recent > refresh * 0.7 ? heavy + 1 : stats.recent < refresh * 0.3 ? Math.max(0, heavy - 0.1) : heavy;
-  share = refresh < 1 / 170 || (heavy >= 3 && refresh < 1 / 90) ? 2 : 1;
+  gaps.sort((a, b) => a - b); refresh = gaps[20]; const late = gaps[34] > refresh * 1.5; gaps.length = 0;
+  best = Math.min(best, refresh); const live = screen === 'run' && !paused; if (!live) return;
+  // Too slow: painting takes over half of a refresh (Firefox paints inside our own frame), or the browser calls late or
+  // less often than this screen can (`best` is the quickest rhythm seen, and no screen is below 50 Hz). First draw
+  // fewer pixels. Only when that is used up draw every second refresh: halving the frame rate is what people notice.
+  slow = late || stats.recent > refresh * 0.5 || refresh > Math.min(best * 1.5, 1 / 48) ? slow + 1 : 0;
+  if (slow >= 2 && scene.simpler()) { slow = 0; heavy = 0; stats.recent = 0; }
+  heavy = stats.recent > refresh * 0.8 ? heavy + 1 : stats.recent < refresh * 0.6 ? Math.max(0, heavy - 0.5) : heavy;
+  share = refresh < 1 / 170 || (heavy >= 4 && refresh < 1 / 90) ? 2 : 1;
 }
 const stats = { frames: 0, draw: 0, worst: 0, recent: 0 };
+// One line in the menu for when it feels slow: how often it draws, in how much detail, and with what.
+let card = null;
+function frameInfo() {
+  if (card === null) { card = ''; try { const gl = document.createElement('canvas').getContext('webgl'), x = gl?.getExtension('WEBGL_debug_renderer_info'); card = gl ? String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : 'none'; gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* not allowed to ask */ } }
+  const soft = /swiftshader|llvmpipe|software|basic render|^none$/i.test(card);
+  return { hz: Math.round(1 / best), fps: Math.round(1 / refresh / share), detail: `${scene.Z} of ${scene.scale}`, card: card.replace(/^ANGLE \((.*)\)$/, '$1').slice(0, 70), soft };
+}
 function advance(dt, input) {
   dashWanted = Math.max(0, dashWanted - dt);
   if (scene.freeze > 0) { scene.freeze -= dt; return; }

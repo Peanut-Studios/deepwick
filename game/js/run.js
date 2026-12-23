@@ -9,6 +9,7 @@ import { makeFloor, tileAt, WALL, COLUMN, SPIKES } from './gen.js';
 import { stepFoe, foeDies } from './foes.js';
 
 export const STEP = 1 / 60;
+const KEEP = new Set(['over', 'bossdown', 'floor', 'offer', 'boss']);
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const angDiff = (a, b) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
@@ -55,7 +56,8 @@ export class Run {
     this.nextOffer();
   }
 
-  emit(t, o) { if (this.events.length < 400) this.events.push({ t, ...o }); }
+  // Sparks and sounds may be dropped when nobody listens for a while, what changes the game never.
+  emit(t, o) { if (this.events.length < 400 || KEEP.has(t)) this.events.push({ t, ...o }); }
   get biome() { return biomeOf(this.floor); }
   // How awake the bosses are: one step per STIR seconds in the dungeon.
   get stir() { return (this.time / STIR) * this.kit.hush; }

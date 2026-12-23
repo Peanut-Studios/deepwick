@@ -26,7 +26,8 @@ Rules are pure and seeded and run in Node. The page only draws them and sends in
 
 ## Frames
 - The rules advance by the real time of each drawn frame, split in steps of at most about 1/60 s and rounded to whole screen refreshes. There is no fixed step and no clock-based cap, so motion is even on 60, 75 and 144 Hz screens.
-- A delve draws every refresh, or every second one above 170 Hz or when a frame takes most of a refresh. Menus and the village draw about 30 a second, a hidden tab nothing.
+- A delve draws every refresh, or every second one above 170 Hz or when even the simplest drawing takes most of a refresh. Menus and the village draw about 30 a second, a hidden tab nothing.
+- Firefox paints the canvas inside our own frame: 6 ms at 1280x720 and 13 ms at 2560x940 here, against under 1 ms of script in Chrome (which paints elsewhere). On a 144 Hz screen that is too slow, so test in Firefox too. When painting takes over half a refresh or frames come late, `learn` calls `scene.simpler()`: the canvas gets 3, then 2 pixels per sprite pixel and the page stretches it. Halving the frame rate is the last resort. The menu shows screen rate, drawn frames, detail and graphics card in one line.
 - The canvas has the window's size and draws sprites at a whole-number scale (3 at 1280x720). Positions snap to screen pixels (`snap` in `pix.js`), never to sprite pixels: that made the hero and the floor wobble against each other by up to 3 pixels. The camera is rounded together with the hero. The smoke test checks the steps at three screen rates.
 - The floor is painted once; darkness is a half-size light map on the floor's own grid, multiplied on top.
 - Hit pauses and camera shake only for elites, bosses and getting hurt: on every hit they read as stutter.

@@ -166,3 +166,4 @@ button.card:hover { filter: brightness(1.15); }
 #boot { position: fixed; inset: 0; display: grid; place-items: center; background: var(--ink); font-size: 24px; }
 @media (max-height: 640px) { .logo { font-size: 62px; } #home .who .go { font-size: 28px; padding: 9px; } .node { width: 48px; height: 48px; margin: -24px 0 0 -24px; } .pick { min-height: 200px; padding: 14px 10px 10px; } #modal h2 { font-size: 40px; } }
 @media (max-width: 1000px) { #home { grid-template-columns: 270px 1fr; } .logo { font-size: 62px; } .pick { width: 170px; } .tab { font-size: 18px; padding: 7px 10px 9px; } }
+.frames { color: var(--dim); font-size: 15px; margin: 10px 0 14px; } .frames b { color: var(--flame); }

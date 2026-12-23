@@ -96,6 +96,10 @@ part('torch, dark, falling, stairs');
   const f = new Run(kitOf(), { seed: 3 }); f.open({ kind: 'stairs' }); f.choose('deeper'); check(f.floor === 2 && f.phase === 'play', 'one more floor goes down');
 }
 
+{ // Nobody reads the events for a long time: the end of the delve still comes through.
+  const r = new Game().startRun(5); for (let i = 0; i < 900; i++) r.emit('hit', { x: 0, y: 0 }); r.finish('fell');
+  check(r.drain().some((e) => e.t === 'over'), 'the end of a delve is never dropped');
+}
 part('saves');
 for (const bad of [null, 5, 'x', {}, { gold: NaN, tree: { nope: 3, might: 999 }, armory: null, weapon: 'gone', hero: 'gone', camps: 7, camp: 12 }, { gold: -5, stats: null }]) {
   const g = new Game(bad); check(g.meta.gold >= 0 && g.level('might') <= 25 && g.meta.armory[g.meta.weapon] && g.meta.heroes[g.meta.hero] && g.meta.camps.includes(g.meta.camp), `a damaged save is repaired (${JSON.stringify(bad)?.slice(0, 40)})`); g.startRun(1);
