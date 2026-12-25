@@ -100,6 +100,50 @@ part('torch, dark, falling, stairs');
   const r = new Game().startRun(5); for (let i = 0; i < 900; i++) r.emit('hit', { x: 0, y: 0 }); r.finish('fell');
   check(r.drain().some((e) => e.t === 'over'), 'the end of a delve is never dropped');
 }
+part('leaving the page in the middle of a delve');
+{
+  const back = (r) => Run.resume(r.kit, JSON.parse(JSON.stringify(r.snapshot())));
+  let fights = 0, calm = 0, same = true, fair = true, ends = 0;
+  for (let s = 1; s <= 6; s++) {
+    let run = new Run(kitOf({ startBoons: 2, hearts: 9 }), { seed: s, floor: s === 6 ? 3 : 1 }); const bot = new Bot({ seed: s, skill: 0.7 });
+    for (let i = 0; i < 60 * 240 && run.phase !== 'over'; i++) {
+      if (run.phase === 'play') run.step(bot.input(run, DT)); else { const c = bot.choice(run); if (!run.choose(c)) run.choose('close'); }
+      run.drain();
+      if (i % 400 !== 399 || run.phase === 'over') continue;
+      const r = back(run), inFight = !!run.fight; if (inFight) fights++; else calm++;
+      if (r.floor !== run.floor || JSON.stringify(r.boons) !== JSON.stringify(run.boons) || r.p.weapon !== run.p.weapon || r.map.tiles.join() !== run.map.tiles.join()) same = false;
+      if (r.p.hp > run.p.hp || r.torch > run.torch + 1e-6 || r.gold > run.gold + run.coins.reduce((a, c) => a + c.value, 0) + 1e-6 || r.time < run.time) fair = false;
+      run = r; bot.target = null;
+    }
+    if (run.floor > 1 || run.phase === 'over') ends++;
+  }
+  check(fights > 2 && calm > 2, `it was closed ${fights} times in a fight and ${calm} times outside one`);
+  check(same, 'the delve comes back with its floor, boons and weapon'); check(fair, 'leaving never wins back hearts, light or gold'); check(ends === 6, 'and it can be played on');
+  const g = new Game(); g.startRun(4).gold = 77; const h = new Game(JSON.parse(JSON.stringify(g.toJSON())).meta), r = h.resumeRun(g.toJSON().run); check(r?.gold === 77 && h.meta.stats.delves === 1, 'a save holds the delve');
+  for (const bad of [null, {}, { floor: 2 }, 'x', { seed: 1, floor: 1, p: null, map: {} }]) check(new Game().resumeRun(bad) === null, 'a damaged delve is dropped');
+}
+part('what the test players tripped over');
+{
+  // Walking straight at a doorway a few pixels off slides into it.
+  let stuck = 0, tried = 0;
+  for (let s = 1; s <= 12; s++) for (const off of [-6, -4, 4, 6]) {
+    const r = new Run(kitOf(), { seed: s }); r.torch = 1e6; const h = r.map.halls.find((q) => q.a === r.roomId || q.b === r.roomId), start = r.map.rooms[r.roomId], flat = h.w > h.h;
+    const cx = (h.x + h.w / 2) * 16, cy = (h.y + h.h / 2) * 16, dir = flat ? Math.sign(cx - start.cx * 16) : Math.sign(cy - start.cy * 16);
+    r.p.x = flat ? start.cx * 16 : cx + Math.sign(off) * (h.w * 8 - r.p.r) + off; r.p.y = flat ? cy + Math.sign(off) * (h.h * 8 - r.p.r) + off : start.cy * 16;
+    if (r.solidAt(r.p.x, r.p.y)) continue; tried++;
+    for (let i = 0; i < 150 && r.roomId === start.id && !(flat ? r.p.x * dir > (h.x + (dir > 0 ? 1 : h.w - 1)) * 16 * dir : r.p.y * dir > (h.y + (dir > 0 ? 1 : h.h - 1)) * 16 * dir); i++) r.step({ mx: flat ? dir : 0, my: flat ? 0 : dir, aim: 0 }, DT);
+    if (!(flat ? r.p.x * dir > (h.x + (dir > 0 ? 1 : h.w - 1)) * 16 * dir : r.p.y * dir > (h.y + (dir > 0 ? 1 : h.h - 1)) * 16 * dir)) stuck++;
+  }
+  check(tried > 20 && !stuck, `nobody gets stuck on a door edge (${stuck} of ${tried})`);
+  // The village sword catches the last archer.
+  let worst = 0; for (let s = 1; s <= 6; s++) { const r = arena({}, 3); r.addFoe('skelet', r.p.x + 90, r.p.y); r.p.max = r.p.hp = 1e6; const b = new Bot({ seed: s, skill: 0.4 }); let t = 0; while (r.foes.length && t < 30) { r.step(b.input(r, DT), DT); r.drain(); t += DT; } worst = Math.max(worst, t); }
+  check(worst < 8, `the last archer does not run from a sword for long (${worst.toFixed(1)} s at worst)`);
+  const dps = (id) => { const w = D.WEAPONS[id], c = D.CLASSES[w.cls], [n, part] = D.volley(w); return c.dmg * c.rate * D.RARITY[w.rarity].mult * n * part; };
+  check(dps('bow2') < dps('regular') * 1.6, `the first good bow is better than the sword, not another game (${(dps('bow2') / dps('regular')).toFixed(2)} times)`);
+  const top = new Game(); top.meta.tree = Object.fromEntries(D.TREE_IDS.map((id) => [id, D.TREE[id].max])); const k = top.kit(); check(k.keep <= 0.7, `falling always costs something (${Math.round((1 - k.keep) * 100)}% at the very least)`);
+  const f = new Run(kitOf(), { seed: 5 }); f.torch = 5; const add = f.stairsLight(); f.descend(); check(Math.abs(f.torch - 5 - add) < 1e-6 && add > 0, `the stairs tell the light they give (${add} s)`);
+  const q = new Run(kitOf(), { seed: 5 }), lamp = q.map.props.find((o) => o.kind === 'sconce' && o.lit); q.torch = 0; q.p.x = lamp.x; q.p.y = lamp.y + 14; q.step({}, DT); const got = q.torch; q.torch = 0; q.step({}, DT); check(got > 4 && q.torch === 0, `a burning wall torch helps once when yours is out (${got.toFixed(1)} s, then ${q.torch.toFixed(1)})`);
+}
 part('saves');
 for (const bad of [null, 5, 'x', {}, { gold: NaN, tree: { nope: 3, might: 999 }, armory: null, weapon: 'gone', hero: 'gone', camps: 7, camp: 12 }, { gold: -5, stats: null }]) {
   const g = new Game(bad); check(g.meta.gold >= 0 && g.level('might') <= 25 && g.meta.armory[g.meta.weapon] && g.meta.heroes[g.meta.hero] && g.meta.camps.includes(g.meta.camp), `a damaged save is repaired (${JSON.stringify(bad)?.slice(0, 40)})`); g.startRun(1);

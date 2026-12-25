@@ -162,7 +162,7 @@ function furnish(m, room, rng, floor) {
     const a = spots[1 + rng.int(0, Math.max(0, Math.floor(spots.length / 2) - 2))];
     const fuel = room.type !== 'start' && rng.next() < (big ? 0.14 : 0.22);
     if (lit || fuel) m.props.push({ kind: 'sconce', room: room.id, x: a * 16 + 8, y: Y + 1, fuel, lit: lit && !fuel });
-    if (lit) m.props.push({ kind: 'sconce', room: room.id, x: spots[spots.length - 2] * 16 + 8, y: Y + 1, fuel: false, lit: true });
+    if (lit && a !== spots[spots.length - 2]) m.props.push({ kind: 'sconce', room: room.id, x: spots[spots.length - 2] * 16 + 8, y: Y + 1, fuel: false, lit: true });
   }
   void X;
 }

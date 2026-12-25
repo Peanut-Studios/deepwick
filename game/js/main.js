@@ -21,7 +21,7 @@ let paused = false;    // a menu is open over the run
 let menu = '';         // which one
 const keys = new Set();
 const mouse = { x: innerWidth / 2, y: innerHeight / 2, down: false, seen: false };
-let dashWanted = 0;
+let dashWanted = 0, homeAt = -1e9;   // when the result screen was left: an Enter too many must not start the next delve
 
 // ------------------------------------------------------------ saving
 const save = () => store.write(game.toJSON());
@@ -52,8 +52,14 @@ function startRun(seed) {
     UI.modal(''); UI.resetHud(); $('#home').hidden = true; $('#hud').hidden = false; $('#tip').hidden = true;
     scene.map = null; scene.offX = 0; scene.lead = { x: 0, y: 0 };
     events();
-    if (!opt.help) { menu = 'help'; paused = true; UI.modal(UI.helpHtml()); } else syncOffer();
+    if (!opt.help && game.meta.best < 4) { menu = 'help'; paused = true; UI.modal(UI.helpHtml(run)); } else syncOffer();
   });
+}
+// The page was closed in the middle of a delve: go on where it stopped, with the menu open.
+function resumeRun() {
+  screen = 'run'; run = game.run; look(); UI.resetHud(); $('#home').hidden = true; $('#hud').hidden = false;
+  scene.map = null; scene.snap = true; run.emit('floor', { floor: run.floor }); events(); UI.clearToasts();
+  menu = 'pause'; paused = true; UI.modal(UI.pauseHtml(opt, true, frameInfo(), 'Welcome back')); audio.fight(0);
 }
 function endRun() {
   const res = game.endRun(); if (!res) return;
@@ -70,6 +76,7 @@ function events() {
     if (e.t === 'floor') scene.paint(run);
     scene.handle(e, run); audio.handle(e, run);
     if (e.t === 'floor') {
+      save();
       const b = BIOMES[run.biome]; audio.song(b.id);
       UI.banner(isBossFloor(e.floor) ? `Floor ${e.floor}` : (e.floor - 1) % AREA === 0 || e.floor === run.startFloor ? b.name : `Floor ${e.floor}`, isBossFloor(e.floor) ? 'Something big is breathing down here' : (e.floor - 1) % AREA === 0 || e.floor === run.startFloor ? b.sub : b.name, b.accent);
     }
@@ -80,10 +87,12 @@ function events() {
     if (e.t === 'escape') UI.toast('The lamp thief got away', '#a99bb8');
     if (e.t === 'blaze') UI.toast('<b>The brazier burns.</b> Your torch is as good as new', '#ffd257', 3600);
     if (e.t === 'clean' && (opt.clean || 0) < 3) { opt.clean = (opt.clean || 0) + 1; saveOpt(); UI.toast(`<b>Not a scratch!</b> The torch flares up: ${e.s} s more`, '#ffd257', 3200); }
+    if (e.t === 'relight') { UI.dropToast('dark'); UI.dropToast('low'); }
+    if (e.t === 'sconce' && e.s && (e.small || (opt.sconce || 0) < 2)) { if (!e.small) { opt.sconce = (opt.sconce || 0) + 1; saveOpt(); } UI.toast(e.small ? `<b>A small flame.</b> ${e.s} s, and this wall torch has no more to give` : `<b>You lit a wall torch.</b> Walking past a cold one feeds yours: ${e.s} s more`, '#ffd257', 3600); }
     if (e.t === 'gates') audio.fight(e.shut ? (run.fight?.room.type === 'boss' ? 1.25 : 1) : 0);
     if (e.t === 'fusion') UI.toast(`<b>${FUSIONS[e.id].name}!</b> ${FUSIONS[e.id].text}`, '#ffd257', 4200);
-    if (e.t === 'torchlow') UI.toast('The torch is almost out', '#ff5a6a');
-    if (e.t === 'dark') UI.toast('Darkness. Find fire or the stairs, quickly', '#ff5a6a', 3600);
+    if (e.t === 'torchlow') UI.toast('The torch is almost out. <b>The stairs are marked on the map</b>', '#ff5a6a', 3600, 'low');
+    if (e.t === 'dark') { UI.dropToast('low'); UI.toast('<b>Darkness.</b> It takes half a heart every few seconds. Any burning torch or the stairs will save you', '#ff5a6a', 5200, 'dark'); }
     if (e.t === 'revive') UI.toast('Your spare candle flares up', '#ffd257');
     if (e.t === 'sconce' || e.t === 'blaze' || e.t === 'clean') { $('#torch').classList.add('gain'); setTimeout(() => $('#torch').classList.remove('gain'), 500); }
     if (e.t === 'offer' && e.kind === 'weapon') game.meta.news[run.offer?.id] = 1;
@@ -123,7 +132,7 @@ addEventListener('keydown', (e) => {
   } else if (m && /^Digit[1-9]$/.test(e.code)) {
     const list = [...document.querySelectorAll('#modal [data-act="choose"]')].filter((b) => b.querySelector('kbd')?.textContent === e.code[5]); if (list[0] && !list[0].disabled) list[0].click();
   } else if (m && e.code === 'KeyR') { if (!hit('#modal [data-v="reroll"]')) hit('#modal [data-act="again"]'); } else if (e.code === 'Enter') {
-    if (m) { if (['help', 'win'].includes(menu)) hit('#modal .btn.go'); else if (screen === 'result') hit('#modal [data-act="home"]'); } else if (screen === 'home') act.descend();
+    if (m) { if (['help', 'win'].includes(menu)) hit('#modal .btn.go'); else if (screen === 'result') hit('#modal [data-act="home"]'); } else if (screen === 'home' && performance.now() - homeAt > 700) act.descend();
   }
 });
 addEventListener('keyup', (e) => { if (KEYMAP[e.code]) keys.delete(KEYMAP[e.code]); });
@@ -147,14 +156,14 @@ function tip(e) {
 const act = {
   descend() { if (screen === 'home') startRun(); },
   again() { startRun(); },
-  home() { veil(showHome); },
+  home(v) { if (v) UI.view.tab = v; homeAt = performance.now(); veil(showHome); },
   tab(v) { UI.view.tab = v; if (v === 'armory') game.meta.news = {}; UI.view.pop = ''; UI.drawHome(game); },
   node(v) {
     UI.view.node = v; UI.view.pop = '';
     if (game.buy(v)) { UI.view.pop = v; audio.play('buy', { v: 0.6 }); save(); makeCamp(); } else audio.play('no', { v: 0.4 });
     UI.drawHome(game); return true;
   },
-  weapon(v) { game.setWeapon(v); save(); makeCamp(); UI.drawHome(game); },
+  weapon(v) { const at = $('#home .scroll')?.scrollTop || 0; game.setWeapon(v); save(); makeCamp(); UI.drawHome(game); if ($('#home .scroll')) $('#home .scroll').scrollTop = at; },
   hero(v) { game.setHero(v); save(); makeCamp(); UI.drawHome(game); },
   look(v) { game.meta.looks[v] = 1 - (game.meta.looks[v] || 0); save(); look(); UI.drawHome(game); },
   buyhero(v) { if (game.buyHero(v)) { audio.play('boon', { v: 0.6 }); save(); makeCamp(); UI.drawHome(game); } return true; },
@@ -174,7 +183,7 @@ const act = {
   helpok() { opt.help = true; saveOpt(); act.unpause(); UI.hint('Hold <kbd>left mouse</kbd> to attack, <kbd>Space</kbd> to dash'); setTimeout(() => UI.hint(''), 7000); },
   opt(v) { opt[v] = !opt[v]; saveOpt(); UI.modal(UI.pauseHtml(opt, screen === 'run', frameInfo())); },
   giveup() { UI.modal(UI.confirmHtml('Give up?', `You keep ${fmt(run.gold * run.kit.keep)} of your ${fmt(run.gold)} gold, as if you had fallen.`, 'giveupyes', 'Give up')); },
-  giveupyes() { menu = ''; paused = false; UI.modal(''); run.finish('fell'); events(); },
+  giveupyes() { menu = ''; paused = false; UI.modal(''); run.finish('fell', true); events(); },
   wipe() { UI.modal(UI.confirmHtml('Start over?', 'This deletes your gold, upgrades, weapons and heroes. It cannot be undone.', 'wipeyes', 'Delete everything')); },
   async wipeyes() { await store.clear(); game = new Game(); save(); menu = ''; paused = false; showHome(); },
   back() { UI.modal(UI.pauseHtml(opt, screen === 'run', frameInfo())); },
@@ -191,9 +200,9 @@ addEventListener('input', (e) => { const k = e.target.dataset?.opt; if (k) { opt
 addEventListener('resize', () => { scene?.resize(); });
 document.addEventListener('visibilitychange', () => {
   audio.sleep(document.hidden);
-  if (document.hidden) { mouse.down = false; keys.clear(); if (screen === 'run' && !paused && run?.phase === 'play' && !TEST) act.pause(); }
+  if (document.hidden) { mouse.down = false; keys.clear(); save(); if (screen === 'run' && !paused && run?.phase === 'play' && !TEST) act.pause(); }
 });
-addEventListener('pagehide', () => { if (game) { if (run && !run.result) { /* leaving mid-delve counts as climbing out with half */ const g = Math.floor(run.gold * run.kit.keep); game.meta.gold += g; save(); game.meta.gold -= g; } else save(); } });
+addEventListener('pagehide', () => { if (game) save(); });   // a delve that is still going on is saved with it
 
 // ------------------------------------------------------------ frames
 // Rules advance by the real time of each frame, so motion is even on any screen. A delve draws every refresh
@@ -265,10 +274,10 @@ async function boot() {
   await Promise.all([loadSheet(), document.fonts.load('20px Jacquard'), document.fonts.load('20px Jersey'), document.fonts.load('17px Alegreya')]);
   UI.setSheetSize(sheet.img.width, sheet.img.height); UI.readPixels(sheet.img);
   try { Object.assign(opt, JSON.parse(localStorage.getItem(OPT_KEY) || '{}')); } catch { /* first visit */ }
-  game = new Game((await saved)?.meta);
+  const data = await saved; game = new Game(data?.meta); game.resumeRun(data?.run);
   scene = new Scene($('#scene')); applyOpt();
   $('#torchIcon').outerHTML = UI.spr('torch', 2); $('#stirIcon').outerHTML = UI.spr('skull', 1.5); $('#coinIcon').outerHTML = UI.spr('coin', 3);
-  showHome(); $('#boot').remove();
+  const going = !!game.run; showHome(); if (going) resumeRun(); $('#boot').remove();
   setTimeout(() => audio.render(), 60);
   requestAnimationFrame(frame);
   document.body.dataset.ready = '1';

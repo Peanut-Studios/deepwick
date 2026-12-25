@@ -22,6 +22,8 @@ Rules are pure and seeded and run in Node. The page only draws them and sends in
 - `drain()` returns what happened since the last call (`{ t: 'hit', ... }`). Drawing and sound listen to these and never change the run.
 - `result` is set when `phase` becomes `over`. `Game.endRun()` takes the loot home. `Game.bossDown(floor, boss)` is called the moment a boss falls. `how` is `left`, `fell` or `won` (climbing out of floor `LAST_FLOOR`).
 - `rank` counts steps of `STIR` seconds and sets `mood` (`MOODS`); boss health, rest and rage follow them. An area can have two bosses, so the floor picks one as `bossId`.
+- `snapshot()` is what a save keeps of a delve that is still going on, `Run.resume(kit, snap)` goes on with it. In a fight it is the moment before the doors shut (`before`), with the hearts, light and time of now, so reloading never wins anything back. New fields of `Run` that matter later belong in `KEPT`. The page saves on every new floor, when hidden and when closed; after a reload the delve opens paused.
+- `actor` is the monster whose turn it is; its shots carry it as `by`, so the result can name who got you.
 - Saves are version 2. Version 1 camps (1, 6, 11, 16) are turned into the new ones in `meta.js`.
 
 ## Frames

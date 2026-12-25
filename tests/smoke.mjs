@@ -120,8 +120,12 @@ try {
   await live.keyboard.press('Escape'); await live.waitForTimeout(250); const t0 = await live.evaluate(() => __pw.run.time); await live.screenshot({ path: `${OUT}/31-pause.png` }); await live.waitForTimeout(200);
   check(t0 === await live.evaluate(() => __pw.run.time), 'Escape stops the clock'); await live.keyboard.press('Escape'); await live.waitForTimeout(200); check(t0 < await live.evaluate(() => __pw.run.time), 'and starts it again');
   check((await live.evaluate(() => __pw.audio.ctx?.state)) === 'running', 'sound is on');
-  await live.evaluate(() => { __pw.run.gold = 200; }); await live.reload(); await live.waitForSelector('body[data-ready="1"]');
-  check((await live.evaluate(() => __pw.game.meta.gold)) === 100, 'closing the page mid-delve saves half the gold');
+  await live.evaluate(() => { __pw.run.gold = 200; }); const was = await live.evaluate(() => [__pw.run.floor, Math.round(__pw.run.p.x)]); await live.reload(); await live.waitForSelector('body[data-ready="1"]');
+  const now = await live.evaluate(() => ({ screen: __pw.screen, menu: __pw.menu, gold: __pw.run?.gold, at: [__pw.run?.floor, Math.round(__pw.run?.p.x)] })); await live.waitForTimeout(250); await live.screenshot({ path: `${OUT}/32-welcome-back.png` });
+  check(now.screen === 'run' && now.menu === 'pause' && now.gold === 200 && String(now.at) === String(was), 'reloading in a delve goes on where it stopped');
+  await press(live, '[data-act="giveup"]'); await press(live, '[data-act="giveupyes"]'); await press(live, '#modal [data-act="home"]'); await live.waitForFunction(() => __pw.screen === 'home');
+  check((await live.evaluate(() => __pw.game.meta.gold)) === 100, 'giving up keeps half the gold');
+  await live.reload(); await live.waitForSelector('body[data-ready="1"]'); check((await live.evaluate(() => `${__pw.screen} ${__pw.game.meta.gold}`)) === 'home 100', 'and the delve is over after that');
   await live.evaluate(() => __pw.act.node('wick')); await live.reload(); await live.waitForSelector('body[data-ready="1"]'); check((await live.evaluate(() => __pw.game.level('wick'))) === 1, 'a bought upgrade survives a reload');
   await press(live, '[data-act="settings"]'); await press(live, '[data-act="wipe"]'); await press(live, '[data-act="wipeyes"]'); await live.waitForFunction(() => __pw.game.level('wick') === 0 && __pw.screen === 'home' && !__pw.menu); check(true, 'start over works');
   await ctx.close();

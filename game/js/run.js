@@ -2,7 +2,7 @@
 // Drive it with step(input, dt) and choose(value); read the public fields to draw it.
 import {
   TILE, BASE, BIOMES, FOES, WEAPONS, WEAPON_IDS, CLASSES, RARITY, BOONS, BOON_IDS, FUSIONS, SHOP,
-  biomeOf, isBossFloor, bossesOf, hasThief, moodOf, MYTHICS, HP_GROWTH, GOLD_GROWTH, LAST_FLOOR, AREA, STIR, STIR_HP, MOODS, BRAZIER, LIGHT,
+  biomeOf, isBossFloor, bossesOf, hasThief, moodOf, MYTHICS, HP_GROWTH, GOLD_GROWTH, LAST_FLOOR, AREA, STIR, STIR_HP, MOODS, BRAZIER, LIGHT, volley, SHOP_GREED, CROWD,
 } from './data.js';
 import { makeRng } from './rng.js';
 import { makeFloor, tileAt, WALL, COLUMN, SPIKES } from './gen.js';
@@ -11,6 +11,8 @@ import { stepFoe, foeDies } from './foes.js';
 export const STEP = 1 / 60;
 const KEEP = new Set(['over', 'bossdown', 'floor', 'offer', 'boss']);
 const TAU = Math.PI * 2;
+// The fields of a delve that go into a save as they are.
+const KEPT = ['seed', 'floor', 'startFloor', 'time', 'gold', 'kills', 'found', 'seen', 'boons', 'rerolls', 'revives', 'torch', 'darkT', 'darkHits', 'mood', 'nextId', 'hitCount', 'swingCount', 'sipCount', 'leechCount', 'stats', 'shirt', 'thiefRoom', 'p', 'startTotal', 'roomId'];
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const angDiff = (a, b) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
 const NO_INPUT = { mx: 0, my: 0, aim: 0, attack: false, dash: false };
@@ -52,6 +54,7 @@ export class Run {
     this.refresh();
     this.p.dashes = this.S.dashes;
     this.enterFloor();
+    this.startTotal = kit.startBoons;
     for (let i = 0; i < kit.startBoons; i++) this.queue.push({ kind: 'boon', why: 'start' });
     this.nextOffer();
   }
@@ -65,6 +68,39 @@ export class Run {
   boon(id) { return this.boons[id] || 0; }
   get weapon() { return WEAPONS[this.p.weapon]; }
   get cls() { return CLASSES[this.weapon.cls]; }
+
+  // ------------------------------------------------------------ leaving the page in the middle of a delve
+  // What it takes to go on later. During a fight that is the moment before the doors shut, but with the hearts and the
+  // light of now, so leaving never wins anything back.
+  snapshot() {
+    if (this.phase === 'over') return null;
+    const s = this.fight ? JSON.parse(this.before) : this.pack();
+    if (this.fight) { s.p.hp = Math.max(1, Math.min(s.p.hp, this.p.hp)); s.torch = Math.min(s.torch, this.torch); s.time = this.time; s.revives = this.revives; s.shirt = this.shirt; }
+    return s;
+  }
+  pack() {
+    const s = {}, m = this.map;
+    for (const k of KEPT) s[k] = this[k];
+    // Coins on the floor are yours already, they were only on their way.
+    s.gold += this.coins.reduce((a, c) => a + c.value, 0);
+    s.map = { ...m, tiles: Array.from(m.tiles), room: Array.from(m.room) };
+    s.discovered = [...this.discovered];
+    s.offers = [this.offer, ...this.queue].filter((o) => o && (o.kind === 'boon' || o.kind === 'weapon'));
+    return s;
+  }
+  static resume(kit, snap) {
+    const s = JSON.parse(JSON.stringify(snap)), r = new Run({ ...kit, startBoons: 0 }, { seed: s.seed, floor: s.floor });
+    for (const k of KEPT) if (s[k] !== undefined) r[k] = k === 'p' ? { ...r.p, ...s.p } : s[k];
+    r.rng = makeRng(s.seed * 31 + Math.floor(s.time * 60) + s.floor);
+    r.map = { ...s.map, tiles: Uint8Array.from(s.map.tiles), room: Int8Array.from(s.map.room) };
+    for (const pr of r.map.props) pr.wait = false;
+    r.discovered = new Set(s.discovered); r.thiefTold = true;
+    r.p.safe = 1.5; r.p.cd = r.p.dashT = r.p.swing = 0;
+    r.events = []; r.offer = null; r.phase = 'play';
+    r.refresh(); r.trackRoom();
+    if (r.phase === 'play') { r.queue = (s.offers || []).filter((o) => o.picks || o.kind === 'weapon').map((o) => ({ ...o, back: true })); r.nextOffer(); }
+    return r;
+  }
 
   // Everything the hero's numbers depend on, worked out again after each change.
   refresh() {
@@ -124,9 +160,11 @@ export class Run {
     this.emit('floor', { floor: this.floor });
     this.trackRoom();
   }
+  // What the next floor adds to the torch right now.
+  stairsLight() { return Math.min(this.kit.stairs, this.torchMax - this.torch); }
   descend() {
     this.floor++;
-    this.addTorch(this.kit.stairs);
+    this.addTorch(this.stairsLight());
     if (this.kit.mend) this.heal(this.kit.mend);
     this.enterFloor();
   }
@@ -150,6 +188,18 @@ export class Run {
       if (this.solidAt(e.x - r + 1, ey) || this.solidAt(e.x + r - 1, ey)) hit = true; else e.y = ny;
     }
     return hit;
+  }
+  // The hero slips around a corner: walking straight at a doorway a few pixels off slides into it instead of stopping.
+  slip(p, mx, my, step) {
+    const side = Math.abs(mx) > Math.abs(my) * 2 ? 'y' : Math.abs(my) > Math.abs(mx) * 2 ? 'x' : '';
+    if (!side) return;
+    const dx = side === 'y' ? Math.sign(mx) * 3 : 0, dy = side === 'x' ? Math.sign(my) * 3 : 0;
+    for (let off = 1; off <= 7; off++) for (const s of [-1, 1]) {
+      const at = { x: p.x, y: p.y, r: p.r }; at[side] += off * s;
+      if (this.move(at, dx, dy)) continue;
+      this.move(p, side === 'x' ? s * Math.min(off, step) : 0, side === 'y' ? s * Math.min(off, step) : 0);
+      return;
+    }
   }
   // True when nothing solid lies between two points.
   clear(x0, y0, x1, y1) {
@@ -180,6 +230,7 @@ export class Run {
 
   // ------------------------------------------------------------ fights
   startFight(room) {
+    this.before = JSON.stringify(this.pack());
     room.state = 'fight';
     for (const [x, y] of room.gates) this.gates.add(y * this.map.w + x);
     this.fight = { room, waves: [], t: 0 };
@@ -195,6 +246,7 @@ export class Run {
     const f = this.floor;
     let budget = (5 + 0.96 * Math.min(f, 28)) * (room.type === 'stairs' ? 1.25 : 0.9 + 0.2 * this.rng.next());
     if (f === 1) budget = room.type === 'stairs' ? 7 : 5;
+    budget *= CROWD[this.biome];
     this.fight.waves = this.makeWaves(budget);
     if (f > 2 && this.rng.next() < 0.14 + 0.01 * Math.min(f, 24)) this.fight.elite = true;
     if (room.id === this.thiefRoom) { const at = this.freeSpot(room, 90); this.spawnFoe('thief', at.x, at.y, { delay: 0.7 }); }
@@ -203,6 +255,7 @@ export class Run {
   // The great brazier: a harder fight than any other room of the floor, and a full torch for it.
   startTrial(pr) {
     const room = this.map.rooms[pr.room], f = this.floor;
+    this.before = JSON.stringify(this.pack());
     room.state = 'fight';
     for (const [x, y] of room.gates) this.gates.add(y * this.map.w + x);
     const waves = this.makeWaves((f === 1 ? 6 : 5 + 0.96 * Math.min(f, 28)) * BRAZIER.budget);
@@ -333,7 +386,7 @@ export class Run {
     } else if ((this.darkT -= dt) <= 0) {
       this.darkHits++;
       this.darkT = Math.max(1.2, this.kit.darkBite - this.darkHits * 0.2);
-      this.p.hp -= 1; this.stats.taken++;
+      this.p.hp -= 1; this.stats.taken++; this.lastHurt = 'dark';
       this.emit('hurt', { x: this.p.x, y: this.p.y, dark: true });
     }
   }
@@ -385,7 +438,7 @@ export class Run {
       const v = S.speed * (input.attack ? this.cls.move : 1) * (p.slow > 0 ? 0.62 : 1);
       const k = 1 - Math.exp(-18 * dt);
       p.vx += (mx * v - p.vx) * k; p.vy += (my * v - p.vy) * k;
-      this.move(p, p.vx * dt, p.vy * dt);
+      if (this.move(p, p.vx * dt, p.vy * dt) && ml > 0.1) this.slip(p, mx, my, v * dt);
     }
     if (this.tile(p.x, p.y + 3) === SPIKES && Math.floor(this.time / 1.4) % 2 === 1 && (this.time / 1.4) % 1 > 0.12) this.hurt(1, p.x, p.y, 'spikes');
     if (input.attack && p.cd <= 0 && p.dashT <= 0) this.attack();
@@ -446,12 +499,12 @@ export class Run {
       }
     } else if (cls === 'bow') {
       for (const off of tr === 'split' ? [-0.16, 0, 0.16] : tr === 'nightfall' ? [-0.3, -0.15, 0, 0.15, 0.3] : [0]) {
-        this.shots.push({ kind: 'arrow', x: p.x + Math.cos(a) * 8, y: p.y - 2 + Math.sin(a) * 8, a: a + off, v: c.bspeed, r: c.size * (1 + (S.reach - 1) * 0.6), life: (c.range * S.reach) / c.bspeed, pierce: tr === 'pierce' || tr === 'nightfall' ? 99 : 0, mult: tr === 'split' ? 0.55 : tr === 'nightfall' ? 0.6 : 1, src: 'hit', hits: new Set(), knock: c.knock });
+        this.shots.push({ kind: 'arrow', x: p.x + Math.cos(a) * 8, y: p.y - 2 + Math.sin(a) * 8, a: a + off, v: c.bspeed, r: c.size * (1 + (S.reach - 1) * 0.6), life: (c.range * S.reach) / c.bspeed, pierce: tr === 'pierce' || tr === 'nightfall' ? 99 : 0, mult: volley(this.weapon)[1], src: 'hit', hits: new Set(), knock: c.knock });
       }
     } else if (cls === 'staff') {
-      for (const off of tr === 'twin' ? [-0.13, 0.13] : [0]) this.shots.push({ kind: 'bolt', el: tr, hunt: tr === 'toomuch', x: p.x + Math.cos(a) * 9, y: p.y - 2 + Math.sin(a) * 9, a: a + off, v: c.bspeed, r: c.size, life: (c.range * S.reach) / c.bspeed, area: c.area * S.reach, pierce: 0, mult: tr === 'twin' ? 0.75 : 1, src: 'hit', hits: new Set(), knock: c.knock });
+      for (const off of tr === 'twin' ? [-0.13, 0.13] : [0]) this.shots.push({ kind: 'bolt', el: tr, hunt: tr === 'toomuch', x: p.x + Math.cos(a) * 9, y: p.y - 2 + Math.sin(a) * 9, a: a + off, v: c.bspeed, r: c.size, life: (c.range * S.reach) / c.bspeed, area: c.area * S.reach, pierce: 0, mult: volley(this.weapon)[1], src: 'hit', hits: new Set(), knock: c.knock });
     } else if (cls === 'disc') {
-      for (const off of tr === 'twin' ? [-0.22, 0.22] : tr === 'halo' ? [-0.35, 0, 0.35] : [0]) this.shots.push({ kind: 'disc', x: p.x + Math.cos(a) * 6, y: p.y - 1 + Math.sin(a) * 6, a: a + off, v: c.bspeed, r: c.size * (1 + (S.reach - 1) * 0.6), life: (c.range * S.reach * (tr === 'halo' ? 1.5 : 1)) / c.bspeed, bounce: tr === 'halo' ? 6 : 3, pierce: 99, mult: tr === 'twin' ? 0.7 : tr === 'halo' ? 0.62 : 1, src: 'hit', hits: new Set(), knock: c.knock });
+      for (const off of tr === 'twin' ? [-0.22, 0.22] : tr === 'halo' ? [-0.35, 0, 0.35] : [0]) this.shots.push({ kind: 'disc', x: p.x + Math.cos(a) * 6, y: p.y - 1 + Math.sin(a) * 6, a: a + off, v: c.bspeed, r: c.size * (1 + (S.reach - 1) * 0.6), life: (c.range * S.reach * (tr === 'halo' ? 1.5 : 1)) / c.bspeed, bounce: tr === 'halo' ? 6 : 3, pierce: 99, mult: volley(this.weapon)[1], src: 'hit', hits: new Set(), knock: c.knock });
     } else if (cls === 'flask') {
       const d = Math.max(16, Math.min(c.range * S.reach, p.aimD)), x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d, T = 0.12 + d / 330;
       this.shots.push({ kind: 'flask', el: tr, x: p.x, y: p.y, x0: p.x, y0: p.y, tx: x, ty: y, T, life: T, a, v: 0, r: c.size, area: c.area * S.reach, mult: 1, src: 'hit', hits: new Set(), knock: c.knock });
@@ -514,7 +567,7 @@ export class Run {
     this.stats.dealt += dmg;
     if (knock && !f.boss) { const k = (knock * 2.2) / (f.d.heavy || f.elite ? 2.2 : 1); f.kx = Math.cos(a) * k; f.ky = Math.sin(a) * k; }
     if (stun && !f.boss) f.stun = Math.max(f.stun, stun);
-    this.emit('hit', { x: f.x, y: f.y, dmg, crit, a, src, boss: f.boss });
+    this.emit('hit', { x: f.x, y: f.y, dmg, crit, a, src, boss: f.boss, id: f.id });
     if (direct) this.elements(f, dmg, crit);
     if (direct && tr === 'execute' && !f.boss && f.hp < f.max / 4) f.hp = 0;
     if (f.hp <= 0) this.kill(f, a);
@@ -630,11 +683,12 @@ export class Run {
     }
     this.finish('fell');
   }
-  finish(how) {
+  // gaveUp: the player stopped from the menu. It pays like a fall.
+  finish(how, gaveUp = false) {
     if (this.phase === 'over') return;
     this.phase = 'over'; this.offer = null;
     const kept = Math.floor(this.gold * (how === 'fell' ? this.kit.keep : 1 + this.kit.climb));
-    this.result = { how, floor: this.floor, gold: this.gold, kept, kills: this.kills, time: this.time, why: this.torch <= 0 && how === 'fell' ? 'dark' : this.lastHurt, found: this.found.slice() };
+    this.result = { how, gaveUp, floor: this.floor, gold: this.gold, kept, kills: this.kills, time: this.time, why: this.lastHurt, found: this.found.slice() };
     this.emit('over', this.result);
   }
   leave() { this.finish(this.floor === LAST_FLOOR ? 'won' : 'left'); }
@@ -690,7 +744,7 @@ export class Run {
     if (s.area) { this.emit('burst', { x: s.x, y: s.y, r: s.area, el: s.el }); this.blast(s.x, s.y, s.area, s.mult, { src: 'hit', knock: s.knock }); } else this.emit('fizz', { x: s.x, y: s.y });
   }
   // Foes shoot through this.
-  shoot(x, y, a, v, o = {}) { if (this.bullets.length < 160) this.bullets.push({ x, y, a, v, r: o.r || 3.2, life: o.life || 4, kind: o.kind || 'bone', dmg: o.dmg || 1, turn: o.turn || 0, bounce: o.bounce || 0 }); }
+  shoot(x, y, a, v, o = {}) { if (this.bullets.length < 160) this.bullets.push({ x, y, a, v, r: o.r || 3.2, life: o.life || 4, by: this.actor, kind: o.kind || 'bone', dmg: o.dmg || 1, turn: o.turn || 0, bounce: o.bounce || 0 }); }
   stepBullets(dt) {
     const p = this.p;
     for (const b of this.bullets) {
@@ -705,7 +759,7 @@ export class Run {
       }
       b.x = nx; b.y = ny;
       if (b.life <= 0 || this.solidAt(b.x, b.y + 2)) { b.dead = true; this.emit('fizz', { x: b.x, y: b.y }); continue; }
-      if (Math.hypot(b.x - p.x, b.y - (p.y - 2)) < b.r + p.r - 1.5 && p.safe <= 0) { b.dead = true; this.hurt(b.dmg, b.x, b.y, 'shot'); }
+      if (Math.hypot(b.x - p.x, b.y - (p.y - 2)) < b.r + p.r - 1.5 && p.safe <= 0) { b.dead = true; this.hurt(b.dmg, b.x, b.y, b.by || 'shot'); }
     }
     this.bullets = this.bullets.filter((b) => !b.dead);
   }
@@ -788,7 +842,9 @@ export class Run {
       if (pr.kind === 'crate' || pr.used) continue;
       const d = Math.hypot(pr.x - p.x, pr.y - p.y);
       if (pr.kind === 'sconce') {
-        if (pr.fuel && !pr.lit && d < 26) { pr.lit = true; this.addTorch(this.kit.brazier); this.emit('sconce', { x: pr.x, y: pr.y }); }
+        if (pr.fuel && !pr.lit && d < 26) { pr.lit = pr.spent = true; const s = Math.min(this.kit.brazier, this.torchMax - this.torch); this.addTorch(this.kit.brazier); this.emit('sconce', { x: pr.x, y: pr.y, s: Math.round(s) }); }
+        // With the torch out, any burning wall torch gives you a small flame, once.
+        else if (pr.lit && !pr.spent && this.torch <= 0 && d < 26 && this.phase === 'play') { pr.spent = true; this.addTorch(LIGHT.ember); this.emit('sconce', { x: pr.x, y: pr.y, s: LIGHT.ember, small: true }); }
         continue;
       }
       const near = d < (pr.kind === 'stairs' ? 11 : pr.kind === 'brazier' ? 21 : 17);
@@ -802,6 +858,7 @@ export class Run {
     }
   }
   openChest(pr) {
+    this.before = JSON.stringify(this.pack());
     pr.used = true;
     if (!pr.good && this.floor > 2 && this.rng.next() < 0.14) {
       pr.gone = true;
@@ -847,12 +904,12 @@ export class Run {
     const o = this.queue.shift();
     if (!o) { this.phase = 'play'; this.offer = null; return; }
     if (o.kind === 'boon') {
-      o.picks = this.rollBoons();
+      if (!o.back) o.picks = this.rollBoons();
       if (!o.picks.length) { this.nextOffer(); return; }
     }
-    if (o.kind === 'weapon' && !this.found.includes(o.id)) { o.fresh = !this.kit.armory[o.id]; }
-    if (o.kind === 'weapon') { this.found.push(o.id); this.kit.armory[o.id] = (this.kit.armory[o.id] || 0) + (this.kit.twice && this.kit.armory[o.id] ? 2 : 1); }
-    if (o.kind === 'shop' && !o.shop.stock) o.shop.stock = Object.keys(SHOP).map((id) => ({ id, cost: Math.round(SHOP[id].cost * this.goldScale() * this.kit.haggle), sold: false }));
+    if (o.kind === 'weapon' && !o.back && !this.found.includes(o.id)) { o.fresh = !this.kit.armory[o.id]; }
+    if (o.kind === 'weapon' && !o.back) { this.found.push(o.id); this.kit.armory[o.id] = (this.kit.armory[o.id] || 0) + (this.kit.twice && this.kit.armory[o.id] ? 2 : 1); }
+    if (o.kind === 'shop' && !o.shop.stock) o.shop.stock = Object.keys(SHOP).map((id) => ({ id, cost: Math.round(SHOP[id].cost * this.goldScale() * this.kit.gold ** SHOP_GREED * this.kit.haggle), sold: false }));
     this.offer = o; this.phase = o.kind;
     this.emit('offer', { kind: o.kind });
   }
