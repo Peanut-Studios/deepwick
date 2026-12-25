@@ -107,7 +107,7 @@ export class Scene {
         const v = lava ? 0.034 - Math.abs(n - 0.5) : n - (0.78 - share * 0.72); if (v <= 0) continue;
         const edge = v < (lava ? 0.012 : 0.035); if (edge && !lava && (X + Y) % 2) continue;
         const p = (Y * W + X) * 4; hot++;
-        if (lava) { im.data[p] = edge ? 58 : v > 0.024 ? 196 : 138; im.data[p + 1] = edge ? 12 : v > 0.024 ? 74 : 36; im.data[p + 2] = edge ? 14 : 22; im.data[p + 3] = 255; } else { im.data[p] = r; im.data[p + 1] = g; im.data[p + 2] = bl; im.data[p + 3] = edge ? 46 : 62; }
+        if (lava) { im.data[p] = edge ? 44 : v > 0.024 ? 122 : 84; im.data[p + 1] = edge ? 10 : v > 0.024 ? 34 : 20; im.data[p + 2] = edge ? 14 : 24; im.data[p + 3] = 255; } else { im.data[p] = r; im.data[p + 1] = g; im.data[p + 2] = bl; im.data[p + 3] = edge ? 46 : 62; }
       }
       if (lava && hot > 16 && hash(tx, ty) < 0.5) this.pools.push([tx * 16 + 8, ty * 16 + 8]);
     }
@@ -127,7 +127,7 @@ export class Scene {
     switch (e.t) {
       case 'hit': {
         this.puff(e.x, e.y - 5, e.crit ? 7 : 3, ['#fff', '#ffe3b0', '#ff8a7a'], e.crit ? 120 : 80, { a: e.a, cone: 1.4, life: 0.25 });
-        if (this.opts.numbers) this.num(e.x, e.y - 14, fmt(Math.max(1, e.dmg)).replace(',', '') + (e.crit ? '!' : ''), e.crit ? '#ffd257' : e.src === 'storm' ? '#a8c8ff' : e.src === 'hit' ? '#fff4e0' : '#ffb99a', e.crit ? 2 : 1);
+        if (this.opts.numbers) this.num(e.x, e.y - 14, fmt(Math.max(1, e.dmg)).replace(',', '') + (e.crit ? '!' : ''), e.crit ? '#ffd257' : e.src === 'storm' ? '#a8c8ff' : e.src === 'hit' ? '#fff4e0' : '#ffb99a', e.crit ? 2 : 1, `${e.id}${e.src === 'hit' ? '' : e.src}`, e);
         // No pause and no shake for ordinary hits and kills: with a strong build they come many times a second and read as stutter.
         break;
       }
@@ -182,7 +182,11 @@ export class Scene {
     }
     if (this.fx.length > 90) this.fx.splice(0, this.fx.length - 90);
   }
-  num(x, y, s, c, size) { if (this.nums.length > 34) this.nums.shift(); this.nums.push({ x: x + (Math.random() - 0.5) * 9, y, s, c, size, t: 0, vx: (Math.random() - 0.5) * 16 }); }
+  // Several hits on the same foe within a moment become one number, else they print over each other.
+  num(x, y, s, c, size, key = '', e = null) {
+    const o = key && this.nums.find((n) => n.key === key && n.t < 0.16);
+    if (o) { o.sum += e.dmg; o.crit ||= e.crit; o.s = fmt(Math.max(1, o.sum)).replace(',', '') + (o.crit ? '!' : ''); if (e.crit) { o.c = c; o.size = 2; } return; }
+    if (this.nums.length > 34) this.nums.shift(); this.nums.push({ x: x + (Math.random() - 0.5) * 9, y, s, c, size, t: 0, vx: (Math.random() - 0.5) * 16, key, sum: e?.dmg || 0, crit: !!e?.crit }); }
 
   update(run, dt, mouse) {
     this.t += dt; this.gateT = Math.min(1, this.gateT + dt * 5); this.shake = Math.max(0, this.shake - dt * 22); this.punch = Math.max(0, this.punch - dt * 3);
@@ -247,6 +251,11 @@ export class Scene {
     for (const f of this.fx) if (f.k === 'ghost' && !(f.wait > 0)) list.push([f.y - 1, () => stand(c, `${this.look}_run`, 1, f.x, f.y + 5, { flip: p.face < 0, img: tint('#8fb4ff'), alpha: 0.45 * (1 - f.t / f.life) })]);
     list.sort((a, b) => a[0] - b[0]);
     for (const [, fn] of list) fn();
+    // Whoever stands behind a column, a brazier or somebody else still shows through: you always see yourself and what aims at you.
+    const hides = [...this.columns.map(([x, y]) => [x, y, 9, 34]), ...run.map.props.filter((q) => q.kind === 'brazier').map((q) => [q.x, q.y + 12, 16, 40])];
+    const covered = (x, y) => hides.some(([X, Y, w, h]) => Y - 2 > y && Math.abs(X - x) < w + 4 && Y - h < y);
+    for (const f of run.foes) if (!f.hidden && !f.air && vis(f.x, f.y) && covered(f.x, f.y)) { c.globalAlpha = 0.5; this.foe(c, f, run, 0.5); c.globalAlpha = 1; }
+    if (covered(p.x, p.y) || run.foes.some((f) => !f.hidden && f.y > p.y && f.y - p.y < 22 + f.r && Math.abs(f.x - p.x) < f.r + 7)) stand(c, `${this.look}_${p.moving ? 'run' : 'idle'}`, t * (p.moving ? 11 : 6), p.x, p.y + 5, { flip: p.face < 0, alpha: 0.6 });
     blit(this.over);
     this.fogRooms(c, run);
     // The light map lies on the floor's own grid, so its pixels do not swim while the camera moves.
@@ -257,10 +266,10 @@ export class Scene {
     c.globalCompositeOperation = 'source-over'; c.translate(-cx, -cy);
 
     // Things that glow or warn are drawn over the darkness.
-    for (const f of run.foes) if (f.tele && !f.hidden) this.tele(c, f);
+    for (const f of run.foes) if (f.tele && !f.hidden) this.tele(c, f); else if (f.lane && f.state === 'act') this.lane(c, f.lane);
     for (const z of run.zones) if (z.kind !== 'puddle' && !z.dry) this.zone(c, z); else if (z.dry) this.flood(c, z, true);
     for (const f of run.foes) if (f.beam) this.beams(c, f); else if (f.breath) this.breath(c, f);
-    for (const s of run.shots) this.shot(c, s);
+    for (const s of run.shots) { c.globalAlpha = s.kind !== 'arrow' && Math.hypot(s.x - p.x, s.y - p.y) < 17 ? 0.45 : 1; this.shot(c, s); } c.globalAlpha = 1;
     for (const b of run.bullets) this.bullet(c, b);
     for (const f of this.fx) this.effect(c, f, run);
     for (const q of this.parts) { c.fillStyle = q.c; c.globalAlpha = Math.min(1, (1 - q.t / q.life) * 2); c.fillRect(snap(q.x), snap(q.y), q.s, q.s); }
@@ -334,14 +343,14 @@ export class Scene {
     if (cls === 'bow') { c.rotate(-Math.PI / 2); c.translate(6, 0); c.drawImage(sheet.img, f[0], f[1], f[2], f[3], -f[2] / 2, -f[3] / 2, f[2], f[3]); } else c.drawImage(sheet.img, f[0], f[1], f[2], f[3], -f[2] / 2, -f[3] - off + 4, f[2], f[3]);
     c.restore();
   }
-  foe(c, f, run) {
+  foe(c, f, run, see = 1) {
     const d = f.d, t = this.t + f.id * 0.37;
-    const scale = (d.scale || 1) * (f.small ? 0.75 : 1) * (f.elite ? 1.25 : 1), ghost = f.kind === 'mirage' ? 0.72 : 1;
+    const scale = (d.scale || 1) * (f.small ? 0.75 : 1) * (f.elite ? 1.25 : 1), ghost = (f.kind === 'mirage' ? 0.72 : 1) * see;
     const winding = f.state === 'wind', k = winding ? f.t / f.windT : 0;
     let img = sheet.img;
     if (f.flash > 0) img = tint('#ffffff'); else if (winding && k > 0.55 && Math.floor(this.t * 20) % 2) img = tint('#ffffff', 0.55); else if (f.frozen > 0) img = tint('#8fdcff', 0.62); else if (f.chill > 0) img = tint('#8fdcff', 0.28); else if (f.venomT > 0 && Math.floor(t * 4) % 3 === 0) img = tint('#9be64a', 0.35);
     const air = f.air || 0, fly = d.fly ? 7 + Math.sin(t * 9) * 2 : 0;
-    this.shadow(c, f.x, f.y + f.r - 1, f.r + 1 + (f.boss ? 4 : 0) - air * 0.12, 0.35);
+    if (see === 1) this.shadow(c, f.x, f.y + f.r - 1, f.r + 1 + (f.boss ? 4 : 0) - air * 0.12, 0.35);
     const mimic = f.kind === 'mimic', name = mimic ? 'chest_mimic_open' : d.spr === 'skull' ? 'skull' : `${f.spr || d.spr}_${f.moving || air ? 'run' : 'idle'}`;
     const frame = mimic ? (Math.floor(t * 7) % 2) + 1 : f.frozen > 0 && !f.boss ? 0 : t * (f.moving ? 10 : 6);
     const shake = winding && k > 0.3 ? Math.round(Math.sin(this.t * 60)) : 0;
@@ -397,7 +406,7 @@ export class Scene {
   puddle(c, z) {
     const a = Math.min(1, z.t * 2) * Math.min(1, (z.t0 - z.t) * 6 + 0.2), fire = z.el === 'fire';
     c.globalAlpha = 0.55 * a; c.fillStyle = fire ? '#c2401e' : '#4f9a34'; disc(c, z.x, z.y, z.r, 0.8);
-    c.globalAlpha = 0.8 * a; c.fillStyle = fire ? '#ffb03c' : '#a6e84e'; ring(c, z.x, z.y, z.r, 0.8);
+    c.globalAlpha = 0.8 * a; c.fillStyle = fire ? (this.biome.lava ? '#fff0b0' : '#ffb03c') : '#a6e84e'; ring(c, z.x, z.y, z.r, 0.8);
     for (let i = 0; i < 4; i++) { const k = (this.t * 0.9 + i * 0.27 + z.x) % 1; c.fillRect(snap(z.x + Math.sin(i * 2.4 + z.y) * z.r * 0.6), snap(z.y + Math.cos(i * 1.9) * z.r * 0.45 - k * (fire ? 9 : 3)), 2, k < 0.6 ? 2 : 1); }
     c.globalAlpha = 1;
   }
@@ -405,13 +414,20 @@ export class Scene {
     const k = f.t / f.life; c.fillStyle = `rgba(176,75,224,${0.25 + 0.35 * k})`; disc(c, f.x, f.y + 3, f.r * k, 0.5);
     c.fillStyle = '#e8b0ff'; ring(c, f.x, f.y + 3, f.r * (1.5 - k * 0.5), 0.5, 3, this.t * 14);
   }
+  // Warnings are red. On the red floor of Hell they are pale instead.
+  warn(a) { return this.biome.lava ? `rgba(255,244,214,${a})` : `rgba(255,70,60,${a})`; }
+  lane(c, L) {
+    c.save(); c.translate(snap(L.x), snap(L.y)); c.rotate(L.a);
+    c.fillStyle = this.warn(0.2); c.fillRect(0, -L.w / 2, L.len, L.w); c.fillStyle = '#fff0d0'; c.fillRect(0, -L.w / 2, L.len, 1); c.fillRect(0, L.w / 2 - 1, L.len, 1);
+    c.restore();
+  }
   // Shapes on the floor that show where an attack will land.
   tele(c, f) {
     const T = f.tele, k = Math.min(1, f.t / f.windT), hot = k > 0.8;
-    const line = hot ? '#fff0d0' : '#ff5a4a', fill = `rgba(255,70,60,${0.13 + 0.12 * k})`;
-    if (T.k === 'circle') { c.fillStyle = fill; disc(c, f.x, f.y, T.r); c.fillStyle = `rgba(255,90,70,${0.25})`; disc(c, f.x, f.y, T.r * k); c.fillStyle = line; ring(c, f.x, f.y, T.r); } else if (T.k === 'cone') { c.fillStyle = fill; sector(c, f.x, f.y - 1, 4, T.r, T.a, T.w / 2 + 0.25); c.fillStyle = hot ? 'rgba(255,240,208,.8)' : 'rgba(255,90,74,.65)'; sector(c, f.x, f.y - 1, T.r - 1, T.r, T.a, T.w / 2 + 0.25); } else if (T.k === 'line') {
+    const pale = this.biome.lava, line = hot ? (pale ? '#ffffff' : '#fff0d0') : pale ? '#ffe9b0' : '#ff5a4a', fill = this.warn((pale ? 0.17 : 0.13) + 0.12 * k);
+    if (T.k === 'circle') { c.fillStyle = fill; disc(c, f.x, f.y, T.r); c.fillStyle = this.warn(0.25); disc(c, f.x, f.y, T.r * k); c.fillStyle = line; ring(c, f.x, f.y, T.r); } else if (T.k === 'cone') { c.fillStyle = fill; sector(c, f.x, f.y - 1, 4, T.r, T.a, T.w / 2 + 0.25); c.fillStyle = hot ? 'rgba(255,240,208,.8)' : this.warn(0.65); sector(c, f.x, f.y - 1, T.r - 1, T.r, T.a, T.w / 2 + 0.25); } else if (T.k === 'line') {
       c.save(); c.translate(snap(f.x), snap(f.y)); c.rotate(T.a);
-      c.fillStyle = fill; c.fillRect(0, -T.w / 2, T.len, T.w); c.fillStyle = 'rgba(255,90,70,.25)'; c.fillRect(0, -T.w / 2, T.len * k, T.w);
+      c.fillStyle = fill; c.fillRect(0, -T.w / 2, T.len, T.w); c.fillStyle = this.warn(0.25); c.fillRect(0, -T.w / 2, T.len * k, T.w);
       c.fillStyle = line; c.globalAlpha = 0.8; c.fillRect(0, -T.w / 2, T.len, 1); c.fillRect(0, T.w / 2 - 1, T.len, 1);
       for (let i = 14; i < T.len; i += 18) { c.fillRect(i, -2, 2, 1); c.fillRect(i + 1, -1, 2, 2); c.fillRect(i, 1, 2, 1); }
       c.restore(); c.globalAlpha = 1;
@@ -460,9 +476,9 @@ export class Scene {
     const k = 1 - z.t / z.t0;
     if (z.mine) { stand(c, 'bomb', Math.floor(k * 9) % 3, z.x, z.y + 5); c.fillStyle = 'rgba(255,220,140,.5)'; ring(c, z.x, z.y, z.r, 1, 4, this.t * 8); return; }
     const pois = z.el === 'poison', wat = z.el === 'water', hot = k > 0.8;
-    c.fillStyle = pois ? `rgba(150,220,60,${0.14 + 0.12 * k})` : wat ? `rgba(176,75,224,${0.18 + 0.14 * k})` : `rgba(255,70,60,${0.14 + 0.14 * k})`;
+    c.fillStyle = pois ? `rgba(150,220,60,${0.14 + 0.12 * k})` : wat ? `rgba(176,75,224,${0.18 + 0.14 * k})` : this.warn(0.14 + 0.14 * k);
     disc(c, z.x, z.y, z.r); disc(c, z.x, z.y, z.r * k);
-    c.fillStyle = hot ? '#fff0d0' : pois ? '#c6ff6a' : wat ? '#e8b0ff' : '#ff5a4a'; ring(c, z.x, z.y, z.r);
+    c.fillStyle = hot ? '#fff0d0' : pois ? '#c6ff6a' : wat ? '#e8b0ff' : this.biome.lava ? '#ffe9b0' : '#ff5a4a'; ring(c, z.x, z.y, z.r);
     if (wat) for (let i = 0; i < 4; i++) c.fillRect(snap(z.x + Math.sin(i * 2 + this.t * 5) * 9), snap(z.y + Math.cos(i * 3 + this.t * 6) * 5), 2, 2);
     if (z.from) {
       const x = z.from.x + (z.x - z.from.x) * k, y = z.from.y + (z.y - z.from.y) * k - Math.sin(k * Math.PI) * 44;

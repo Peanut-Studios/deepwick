@@ -1,5 +1,5 @@
 // The page around the canvas: HUD, village, menus. Builds HTML from the game and the run; main.js handles the clicks.
-import { TREE, TREE_IDS, WEAPONS, WEAPON_IDS, CLASSES, RARITY, HEROES, BOONS, FUSIONS, SHOP, FOES, BESTIARY, BIOMES, LAST_FLOOR, MOODS, MYTHICS, BRAZIER, isBossFloor, campOf, biomeOf, fmt } from './data.js';
+import { TREE, TREE_IDS, WEAPONS, WEAPON_IDS, CLASSES, RARITY, HEROES, BOONS, FUSIONS, SHOP, FOES, BESTIARY, BIOMES, LAST_FLOOR, MOODS, BASE, volley, MYTHICS, BRAZIER, isBossFloor, campOf, biomeOf, fmt } from './data.js';
 import { ATLAS } from './atlas.js';
 
 export const $ = (s) => document.querySelector(s);
@@ -26,7 +26,12 @@ const cache = new WeakMap();
 // Writes HTML only when it changed, so buttons are never replaced under the mouse.
 export function put(el, html) { if (cache.get(el) !== html) { cache.set(el, html); el.innerHTML = html; return true; } return false; }
 
-export const weaponStats = (id, copies = 1) => { const w = WEAPONS[id], c = CLASSES[w.cls]; return { dmg: c.dmg * RARITY[w.rarity].mult * (1 + 0.08 * Math.min(10, copies - 1)), rate: c.rate }; };
+// What a plain hit really does with your upgrades (kit) and, in a delve, your boons.
+export const weaponStats = (id, copies = 1, kit = null, boon = () => 0) => {
+  const w = WEAPONS[id], c = CLASSES[w.cls], [n, part] = volley(w);
+  return { n, dmg: c.dmg * RARITY[w.rarity].mult * (1 + 0.08 * Math.min(10, copies - 1)) * part * (kit?.might || 1) * (1 + 0.25 * boon('heavy')), rate: c.rate * (1 + (kit?.haste || 0) + 0.18 * boon('quick')) };
+};
+const hits = (s) => `${fmt(Math.round(s.dmg))}${s.n > 1 ? ` × ${s.n}` : ''}`;
 
 // ---------------------------------------------------------------- HUD
 let hud = {};
@@ -60,7 +65,7 @@ export function drawHud(run) {
   minimap(run);
 }
 function minimap(run) {
-  const m = run.map, el = $('#minimap'), key = `${run.floor}|${run.roomId}|${[...run.discovered].join()}|${m.rooms.map((r) => r.state[0]).join('')}|${m.props.filter((q) => q.used || q.open).length}`;
+  const m = run.map, el = $('#minimap'), key = `${run.floor}|${run.roomId}|${[...run.discovered].join()}|${m.rooms.map((r) => r.state[0]).join('')}|${m.props.filter((q) => q.used || q.open).length}|${run.torch <= 10}`;
   if (hud.map === key) return; hud.map = key;
   const x0 = Math.min(...m.rooms.map((r) => r.x)) - 1, y0 = Math.min(...m.rooms.map((r) => r.y)) - 1, x1 = Math.max(...m.rooms.map((r) => r.x + r.w)) + 1, y1 = Math.max(...m.rooms.map((r) => r.y + r.h)) + 1;
   el.width = x1 - x0; el.height = y1 - y0; const k = m.boss ? 3 : 2;
@@ -69,9 +74,10 @@ function minimap(run) {
   for (const h of m.halls) if (run.discovered.has(h.a) || run.discovered.has(h.b)) { c.fillStyle = '#6b5684'; c.fillRect(h.x, h.y, h.w, h.h); }
   for (const r of m.rooms) {
     const seen = run.discovered.has(r.id), near = r.links.some((l) => run.discovered.has(l));
-    if (!seen && !near) continue;
+    const way = run.torch <= 10 && m.props.some((q) => q.room === r.id && q.kind === 'stairs');
+    if (!seen && !near && !way) continue;
     c.fillStyle = r.id === run.roomId ? '#ffb03c' : !seen ? '#332844' : r.state === 'done' ? '#7d6898' : '#4f3f66'; c.fillRect(r.x, r.y, r.w, r.h);
-    if (!seen) continue;
+    if (!seen && !way) continue;
     const mark = m.props.find((q) => q.room === r.id && ((q.kind === 'stairs') || (['chest', 'angel', 'shop', 'brazier'].includes(q.kind) && !q.used)));
     if (mark) { c.fillStyle = { stairs: '#fff', chest: '#ffd257', angel: '#8fdcff', shop: '#9be64a', brazier: '#ff6a2a' }[mark.kind]; c.fillRect(r.cx - 1, r.cy - 1, 3, 3); }
   }
@@ -79,9 +85,12 @@ function minimap(run) {
 export function banner(title, sub, col = '') { const b = $('#banner'); b.innerHTML = `<h2 style="color:${col || '#f3e9da'}">${title}</h2><p>${sub}</p>`; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on'); }
 export function hint(html) { const h = $('#hint'); if (html) put(h, html); h.classList.toggle('on', !!html); }
 export function clearToasts() { $('#toasts').innerHTML = ''; }
-export function toast(html, col = '', ms = 2600) {
+// key: a newer one with the same key takes the old one's place, and dropToast(key) removes it when it is no longer true.
+export const dropToast = (key) => $('#toasts').querySelectorAll(`[data-key="${key}"]`).forEach((d) => d.remove());
+export function toast(html, col = '', ms = 2600, key = '') {
+  if (key) dropToast(key);
   const box = $('#toasts'); while (box.children.length > 2) box.firstChild.remove();
-  const d = document.createElement('div'); d.className = 'toast'; if (col) d.style.setProperty('--c', col); d.innerHTML = html; box.append(d);
+  const d = document.createElement('div'); d.className = 'toast'; if (key) d.dataset.key = key; if (col) d.style.setProperty('--c', col); d.innerHTML = html; box.append(d);
   setTimeout(() => { d.classList.add('bye'); setTimeout(() => d.remove(), 320); }, ms);
 }
 
@@ -112,14 +121,17 @@ function tree(game) {
 }
 export function nodeInfo(game, id) {
   const n = TREE[id], lv = game.level(id), open = game.open(id), max = game.maxed(id);
-  return `<div class="info" id="info">${icon(n.icon, 44)}<div><h3>${n.name} <small style="color:var(--dim)">${lv}/${n.max}</small></h3><p>${open ? n.text + (n.max > 1 && !max ? ' per level' : '') : `Opens after ${TREE[n.need].name}`}</p></div><div class="cost ${game.canBuy(id) || max ? '' : 'no'}">${max ? 'Done' : `${fmt(game.cost(id))}<small>${game.canBuy(id) ? 'Click to buy' : open ? 'Not enough gold yet' : 'Locked'}</small>`}</div></div>`;
+  const total = max && n.max > 1 ? `, all ${n.max} levels` : '';
+  return `<div class="info" id="info">${icon(n.icon, 44)}<div><h3>${n.name} <small style="color:var(--dim)">${lv}/${n.max}</small></h3><p>${open ? n.text + (n.max > 1 ? ' per level' : '') + total : `Opens after ${TREE[n.need].name}`}</p></div><div class="cost ${game.canBuy(id) || max ? '' : 'no'}">${max ? 'Done' : `${fmt(game.cost(id))}<small>${game.canBuy(id) ? 'Click to buy' : open ? 'Not enough gold yet' : 'Locked'}</small>`}</div></div>`;
 }
 function armory(game) {
-  const m = game.meta, own = WEAPON_IDS.filter((id) => m.armory[id]).length;
-  return `<div class="scroll"><p class="lead">Weapons you find in a delve are yours for good. Finding one again makes it 8% stronger. ${own} of ${WEAPON_IDS.length} found.</p><div class="grid">${WEAPON_IDS.map((id) => {
-    const w = WEAPONS[id], n = m.armory[id] || 0, r = RARITY[w.rarity], s = weaponStats(id, n || 1);
+  const m = game.meta, kit = game.kit(), own = WEAPON_IDS.filter((id) => m.armory[id]).length;
+  // Yours first, the best ones on top.
+  const order = WEAPON_IDS.slice().sort((a, b) => !!m.armory[b] - !!m.armory[a] || (m.armory[a] ? WEAPONS[b].rarity - WEAPONS[a].rarity : 0));
+  return `<div class="scroll"><p class="lead">Weapons you find in a delve are yours for good. Finding one again makes it 8% stronger. ${own} of ${WEAPON_IDS.length} found.</p><div class="grid">${order.map((id) => {
+    const w = WEAPONS[id], n = m.armory[id] || 0, r = RARITY[w.rarity], s = weaponStats(id, n || 1, kit);
     if (!n) return `<div class="card off"><div class="pic">${icon(w.spr, 60)}</div><div><h3>Not found yet</h3><p>${r.name} ${CLASSES[w.cls].name.toLowerCase()}${w.rarity === 4 ? '. Cinder Maw has it' : ''}</p></div></div>`;
-    return `<button class="card ${m.weapon === id ? 'on' : ''}" style="--c:${r.color}" data-act="weapon" data-v="${id}"><div class="pic">${icon(w.spr, 60)}</div><div><h3>${w.name}</h3><small>${CLASSES[w.cls].name} · ${s.dmg.toFixed(0)} dmg${n > 1 ? ` · +${n - 1}` : ''}</small><p>${w.text || CLASSES[w.cls].how}</p></div></button>`;
+    return `<button class="card ${m.weapon === id ? 'on' : ''}" style="--c:${r.color}" data-act="weapon" data-v="${id}"><div class="pic">${icon(w.spr, 60)}</div><div><h3>${w.name}</h3><small>${CLASSES[w.cls].name} · ${hits(s)} dmg, ${s.rate.toFixed(1)}/s${n > 1 ? ` · +${n - 1}` : ''}</small><p>${w.text || CLASSES[w.cls].how}</p></div></button>`;
   }).join('')}</div></div>`;
 }
 function heroes(game) {
@@ -141,9 +153,9 @@ function book(game) {
 
 // ---------------------------------------------------------------- choices
 export function modal(html) { const m = $('#modal'); if (!html) { m.hidden = true; cache.delete(m); m.innerHTML = ''; return; } put(m, `<div class="panel box">${html}</div>`); m.hidden = false; $('#banner').classList.remove('on'); }
-const weaponCard = (id, copies, tag = '') => {
-  const w = WEAPONS[id], c = CLASSES[w.cls], r = RARITY[w.rarity], s = weaponStats(id, copies);
-  return `<div class="pick" style="--c:${r.color}"><div class="lvl">${tag}</div><div class="pic">${icon(w.spr, 72)}</div><h3>${w.name}</h3><div class="lvl">${r.name} ${c.name.toLowerCase()}</div><p>${w.text || c.how}</p><div class="lvl">${s.dmg.toFixed(0)} damage, ${s.rate.toFixed(1)} per second</div></div>`;
+const weaponCard = (id, copies, tag, run) => {
+  const w = WEAPONS[id], c = CLASSES[w.cls], r = RARITY[w.rarity], s = weaponStats(id, copies, run.kit, (b) => run.boon(b));
+  return `<div class="pick" style="--c:${r.color}"><div class="lvl">${tag}</div><div class="pic">${icon(w.spr, 72)}</div><h3>${w.name}</h3><div class="lvl">${r.name} ${c.name.toLowerCase()}</div><p>${c.how}${w.text ? `.<br>${w.text}` : ''}</p><div class="lvl">${hits(s)} damage, ${s.rate.toFixed(1)} a second</div></div>`;
 };
 export function offerHtml(run) {
   const o = run.offer;
@@ -153,15 +165,17 @@ export function offerHtml(run) {
       const fu = Object.values(FUSIONS).find((f) => f.from.includes(id) && !run.boon(id) && f.from.some((x) => x !== id && run.boon(x)));
       return `<button class="pick" data-act="choose" data-v="${id}" ${fu ? 'style="--c:#ffd257"' : ''}><kbd>${i + 1}</kbd><div class="pic">${icon(b.icon, 64)}</div><h3>${b.name}</h3><div class="lvl">${b.max > 1 ? `Level ${n} of ${b.max}` : 'One of a kind'}</div><p>${b.text(n)}</p>${fu ? `<div class="fuse"><b>${fu.name}:</b> ${fu.text}</div>` : ''}</button>`;
     }).join('');
-    return `<h2>${o.why === 'start' ? 'Before you go' : o.why === 'shop' ? 'Bottled Prayer' : 'An angel, slightly lost'}</h2><p class="sub">${o.why === 'start' ? 'Take something for the road.' : 'Pick one. It stays with you until this delve ends.'}</p><div class="picks">${cards}</div>${run.rerolls > 0 ? `<button class="btn small" data-act="choose" data-v="reroll">Other boons (${run.rerolls} left)<kbd>R</kbd></button>` : ''}`;
+    return `<h2>${o.why === 'start' ? 'Before you go' : o.why === 'shop' ? 'Bottled Prayer' : 'An angel, slightly lost'}</h2><p class="sub">${o.why === 'start' ? `Take something for the road.${run.startTotal > 1 ? ` <b>${run.startTotal - run.queue.filter((q) => q.why === 'start').length} of ${run.startTotal}</b>` : ''}` : 'Pick one. It stays with you until this delve ends.'}</p><div class="picks">${cards}</div>${run.rerolls > 0 ? `<button class="btn small" data-act="choose" data-v="reroll">Other boons (${run.rerolls} left)<kbd>R</kbd></button>` : ''}`;
   }
   if (o.kind === 'weapon') {
-    const A = run.kit.armory;
-    return `<h2>${WEAPONS[o.id].name}</h2><p class="sub">${o.fresh ? '<span class="badge">New</span> It is in your armory now, whatever you choose.' : `You had one already: it is stronger for good now (+${A[o.id] - 1}).`}</p><div class="versus">${weaponCard(run.p.weapon, A[run.p.weapon] || 1, 'In your hand')}${weaponCard(o.id, A[o.id], 'Found')}</div><div class="row"><button class="btn" data-act="choose" data-v="keep">Keep mine<kbd>1</kbd></button><button class="btn go" data-act="choose" data-v="take">Use the new one<kbd>2</kbd></button></div>`;
+    const A = run.kit.armory, worth = (id) => { const s = weaponStats(id, A[id] || 1); return s.dmg * s.n * s.rate; }, up = WEAPONS[o.id].rarity - WEAPONS[run.p.weapon].rarity, more = worth(o.id) / worth(run.p.weapon);
+    // Orange only for a plain better one. When the kinds differ it is a matter of taste.
+    const take = up >= 0 && more >= 0.98, keep = up <= 0 && more < 0.98;
+    return `<h2>${WEAPONS[o.id].name}</h2><p class="sub">${o.fresh ? '<span class="badge">New</span> It is in your armory now, whatever you choose.' : `You had one already: it is stronger for good now (+${A[o.id] - 1}).`}</p><div class="versus">${weaponCard(run.p.weapon, A[run.p.weapon] || 1, 'In your hand', run)}${weaponCard(o.id, A[o.id], 'Found', run)}</div><div class="row"><button class="btn ${keep ? 'go' : ''}" data-act="choose" data-v="keep">Keep mine<kbd>1</kbd></button><button class="btn ${take ? 'go' : ''}" data-act="choose" data-v="take">Use the new one<kbd>2</kbd></button></div>`;
   }
   if (o.kind === 'brazier') {
     const hurt = run.p.hp > BRAZIER.blood, now = Math.ceil(run.torch), max = Math.round(run.torchMax), blood = Math.min(max, Math.round(run.torch + run.torchMax * BRAZIER.bloodTorch));
-    return `<h2>The great brazier</h2><p class="sub">It could light your torch again. It wants something for it, and you can ask only once.</p><div class="picks">
+    return `<h2>The great brazier</h2><p class="sub">It could light your torch again. It wants something for it, and it burns only once. It waits for you if you walk on.</p><div class="picks">
       <button class="pick" style="--c:#ffd257" data-act="choose" data-v="fight"><kbd>1</kbd><div class="pic">${icon('torch', 72)}</div><h3>Fight for it</h3><div class="lvl">Torch ${now} to ${max} s</div><p>The doors shut and the hardest fight of this floor begins. Every kill feeds the fire. Win, and your torch burns like new.</p></button>
       <button class="pick" style="--c:#ff5a6a" data-act="choose" data-v="blood" ${hurt ? '' : 'disabled'}><kbd>2</kbd><div class="pic">${icon('ui_heart_full', 72)}</div><h3>Bleed for it</h3><div class="lvl">Torch ${now} to ${blood} s</div><p>${hurt ? 'Costs one heart, right now. No fight.' : 'You do not have a heart to spare.'}</p></button></div>
       <button class="btn" data-act="choose" data-v="close">Walk on<kbd>Esc</kbd></button>`;
@@ -173,34 +187,35 @@ export function offerHtml(run) {
     const f = run.floor + 1, boss = isBossFloor(f), last = run.floor === LAST_FLOOR, left = run.map.rooms.filter((r) => r.state === 'new').length;
     if (last) return `<h2>The way out</h2><p class="sub">There is no floor below this one. ${run.map.props.some((q) => q.kind === 'chest' && !q.used) ? 'The last chest is still shut, though.' : 'You have everything it had.'}</p><div class="tally"><span>In your purse</span><b>${fmt(run.gold)}</b></div><div class="row"><button class="btn go" data-act="choose" data-v="leave">Climb all the way up<kbd>1</kbd></button></div><p class="sub" style="margin:16px 0 0"><button class="btn small" data-act="choose" data-v="close">Look around first<kbd>Esc</kbd></button></p>`;
     return `<h2>The stairs</h2><p class="sub">${left ? `You have not looked into ${left} ${left === 1 ? 'room' : 'rooms'} on this floor.` : 'This floor is empty now.'}</p>
-      <div class="tally"><span>In your purse</span><b>${fmt(run.gold)}</b><span>If you fall, you keep</span><b style="color:#ff9a8a">${fmt(run.gold * run.kit.keep)}</b><span>Torch</span><b>${Math.ceil(run.torch)} s</b><span>Hearts</span><b>${run.p.hp / 2} of ${run.p.max / 2}</b></div>
+      <div class="tally"><span>In your purse</span><b>${fmt(run.gold)}</b><span>If you fall, you keep</span><b style="color:#ff9a8a">${fmt(run.gold * run.kit.keep)}</b><span>Torch</span><b>${Math.ceil(run.torch)} s</b><span>Going down feeds it</span><b style="color:var(--flame)">+${Math.round(run.stairsLight())} s</b><span>Hearts</span><b>${run.p.hp / 2} of ${run.p.max / 2}</b></div>
       <div class="row"><button class="btn" data-act="choose" data-v="leave">Climb out with ${fmt(run.gold * (1 + run.kit.climb))}<kbd>1</kbd></button><button class="btn go" data-act="choose" data-v="deeper">${boss ? `Floor ${f}: something big` : `One more floor`}<kbd>2</kbd></button></div><p class="sub" style="margin:16px 0 0"><button class="btn small" data-act="choose" data-v="close">Look around first<kbd>Esc</kbd></button></p>`;
   }
   return '';
 }
+const BLAME = { spikes: 'The spikes got you', puddle: 'You stood in it too long' };
 export function resultHtml(res, game) {
-  const fell = res.how === 'fell', won = res.how === 'won', why = res.why === 'dark' ? 'The Dark got you' : 'You fell';
+  const fell = res.how === 'fell', won = res.how === 'won', why = res.gaveUp ? 'You gave up' : res.why === 'dark' ? 'The Dark got you' : BLAME[res.why] || (FOES[res.why] ? `${FOES[res.why].name} got you` : 'You fell');
   const lost = res.gold - res.kept, t = `${Math.floor(res.seconds / 60)}:${String(Math.floor(res.seconds % 60)).padStart(2, '0')}`;
   const can = TREE_IDS.filter((id) => game.canBuy(id)).length;
-  return `<h2>${fell ? why : won ? 'All the way up from Hell' : 'Back in daylight'}</h2><p class="sub">${fell ? `Somebody from the village pulls you out by the boots.${lost > 0 ? ` ${fmt(lost)} gold stays below.` : ''}` : 'You climb out with everything you found.'}</p>
+  return `<h2>${fell ? why : won ? 'All the way up from Hell' : 'Back in daylight'}</h2><p class="sub">${fell ? `${FOES[res.why] && !res.gaveUp ? `${FOES[res.why].lore}<br>` : ''}${res.gaveUp ? 'You leave the hard way.' : 'Somebody from the village pulls you out by the boots.'}${lost > 0 ? ` ${fmt(lost)} gold stays below.` : ''}` : 'You climb out with everything you found.'}</p>
     <div class="big">+${fmt(res.kept)}</div><div class="tally"><span>Reached</span><b>Floor ${res.floor}${res.best ? ' (record)' : ''}</b><span>Slain</span><b>${res.kills}</b><span>Time</span><b>${t}</b>${res.found.length ? `<span>Weapons</span><b>${res.found.map((id) => icon(WEAPONS[id].spr, 34)).join(' ')}</b>` : ''}</div>
-    <div class="row"><button class="btn ${can ? 'go' : ''}" data-act="home">${can ? `Spend it (${can} ${can === 1 ? 'upgrade' : 'upgrades'} ready)` : 'To the village'}<kbd>Enter</kbd></button><button class="btn ${can ? '' : 'go'}" data-act="again">Descend again<kbd>R</kbd></button></div>`;
+    <div class="row"><button class="btn ${can ? 'go' : ''}" data-act="home" data-v="${can ? 'tree' : ''}">${can ? `Spend it (${can === 1 ? 'one upgrade' : `${can} upgrades`} in reach)` : 'To the village'}<kbd>Enter</kbd></button><button class="btn ${can ? '' : 'go'}" data-act="again">Descend again<kbd>R</kbd></button></div>`;
 }
 export function winHtml(game) {
   const s = game.meta.stats, min = Math.round(s.time / 60);
   return `<h2>The First Flame is out</h2><p class="sub">Cinder Maw goes dark, Hell goes quiet, and every torch in Deepwick lights up on its own.</p><div class="tally"><span>Time in the dungeon</span><b>${min} min</b><span>Brought home</span><b style="color:var(--gold)">${fmt(game.last?.kept || 0)}</b><span>Delves</span><b>${s.delves}</b><span>Slain</span><b>${fmt(s.kills)}</b><span>Weapons found</span><b>${Object.keys(game.meta.armory).length} of ${WEAPON_IDS.length}</b></div><p class="sub">You finished Deepwick. Cinder Maw will be back, though, and it has ${MYTHICS.length} mythic weapons to lose. You have ${MYTHICS.filter((id) => game.meta.armory[id]).length}.</p><button class="btn go" data-act="home">To the village<kbd>Enter</kbd></button>`;
 }
-export function pauseHtml(opt, inRun, f = null) {
-  return `<h2>${inRun ? 'Paused' : 'Menu'}</h2><div class="set"><span>Sound</span><input type="range" min="0" max="100" value="${Math.round(opt.sfx * 100)}" data-opt="sfx"><span>Music</span><input type="range" min="0" max="100" value="${Math.round(opt.music * 100)}" data-opt="music">
+export function pauseHtml(opt, inRun, f = null, title = '') {
+  return `<h2>${title || (inRun ? 'Paused' : 'Menu')}</h2>${title ? '<p class="sub">Your delve waited for you.</p>' : ''}<div class="set"><span>Sound</span><input type="range" min="0" max="100" value="${Math.round(opt.sfx * 100)}" data-opt="sfx"><span>Music</span><input type="range" min="0" max="100" value="${Math.round(opt.music * 100)}" data-opt="music">
     <span>Aim for me<br><small style="color:var(--dim)">Attacks the nearest foe by itself. Good for trackpads.</small></span><button class="btn small" data-act="opt" data-v="auto">${opt.auto ? 'On' : 'Off'}</button>
     <span>Screen shake</span><button class="btn small" data-act="opt" data-v="shake">${opt.shake ? 'On' : 'Off'}</button><span>Damage numbers</span><button class="btn small" data-act="opt" data-v="numbers">${opt.numbers ? 'On' : 'Off'}</button></div>
-    ${keysHtml()}${f ? `<p class="frames">${f.soft ? '<b>Your browser is not using the graphics card, so the game may run slowly.</b><br>' : ''}Screen ${f.hz} Hz, game ${f.fps}, detail ${f.detail}. ${f.card}</p>` : ''}<div class="row">${inRun ? '<button class="btn" data-act="giveup">Give up this delve</button>' : '<button class="btn" data-act="wipe">Start over</button>'}<button class="btn go" data-act="unpause">${inRun ? 'Back to the dungeon' : 'Close'}<kbd>Esc</kbd></button></div>`;
+    ${keysHtml()}${f ? `<p class="frames">${f.soft ? '<b>Your browser is not using the graphics card, so the game may run slowly.</b><br>' : ''}${f.hz > 1 ? `Screen ${f.hz} Hz, game ${f.fps}, detail` : 'Screen not measured yet, detail'} ${f.detail}. ${f.card}</p>` : ''}<div class="row">${inRun ? '<button class="btn" data-act="giveup">Give up this delve</button>' : '<button class="btn" data-act="wipe">Start over</button>'}<button class="btn go" data-act="unpause">${inRun ? 'Back to the dungeon' : 'Close'}<kbd>Esc</kbd></button></div>`;
 }
 const keysHtml = () => `<div class="keys"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span><span><kbd>Hold left mouse</kbd></span><span>Attack toward the mouse. Keep it held, no need to click fast</span><span><kbd>Space</kbd> or <kbd>right mouse</kbd></span><span>Dash. You cannot be hurt while dashing</span></div>`;
-export function helpHtml() {
-  return `<h2>Your first delve</h2><p class="sub">Your torch burns down while you explore. Beat every monster in a room, then find the stairs.</p>${keysHtml()}<p class="sub">Red shapes on the floor show where an attack will land. At the stairs you choose: climb out with your gold, or try one more floor. If you fall, you keep only half.<br>Every third floor has a boss, and the longer you take, the stronger it gets. Clear rooms unhurt, catch lamp thieves and win the great braziers to keep your torch alive.</p><button class="btn go" data-act="helpok">Light the torch<kbd>Enter</kbd></button>`;
+export function helpHtml(run) {
+  return `<h2>Your first delve</h2><p class="sub">Your torch burns down while you explore. Beat every monster in a room, then find the stairs.</p>${keysHtml()}<p class="sub">Marked shapes on the floor show where an attack will land. When the torch goes out you do not die at once: the Dark takes half a heart every few seconds until you find light.<br>At the stairs you choose: climb out with all your gold, or try one more floor. If you fall, you keep ${Math.round((run?.kit.keep ?? BASE.keep) * 100)}%.</p><button class="btn go" data-act="helpok">Light the torch<kbd>Enter</kbd></button>`;
 }
-export function confirmHtml(title, text, act, yes) { return `<h2>${title}</h2><p class="sub">${text}</p><div class="row"><button class="btn" data-act="back">No, go back</button><button class="btn go" data-act="${act}">${yes}</button></div>`; }
+export function confirmHtml(title, text, act, yes) { return `<h2>${title}</h2><p class="sub">${text}</p><div class="row"><button class="btn bad" data-act="${act}">${yes}</button><button class="btn go" data-act="back">No, go back</button></div>`; }
 export function tipHtml(key, run) {
   const [k, id] = key.split(':');
   if (k === 'boon') return `<h3>${BOONS[id].name}${run ? ` ${run.boon(id)}` : ''}</h3><p>${BOONS[id].text(run?.boon(id) || 1)}</p>`;

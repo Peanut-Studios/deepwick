@@ -33,7 +33,13 @@ export class Game {
     if (!Number.isFinite(o.gold) || o.gold < 0) o.gold = 0;
     return o;
   }
-  toJSON() { return { meta: this.meta }; }
+  // A delve that is still going on is part of the save.
+  toJSON() { const run = this.run?.snapshot(); return run ? { meta: this.meta, run } : { meta: this.meta }; }
+  // Goes on with a saved delve. A damaged one is dropped.
+  resumeRun(snap) {
+    try { this.run = snap ? Run.resume(this.kit(), snap) : null; } catch { this.run = null; }
+    return this.run;
+  }
 
   level(id) { return this.meta.tree[id] || 0; }
   open(id) { const n = TREE[id].need; return !n || this.level(n) > 0; }
@@ -50,7 +56,7 @@ export class Game {
     const h = HEROES[id], m = this.meta;
     if (!h || m.heroes[id] || m.gold < h.cost) return false;
     m.gold -= h.cost; m.heroes[id] = 1; m.armory[h.start] ||= 1;
-    this.setHero(id); m.weapon = h.start;
+    this.setHero(id); if (!WEAPONS[m.weapon].rarity) m.weapon = h.start;   // a better weapon stays in your hand
     return true;
   }
   setHero(id) { if (this.meta.heroes[id]) { this.meta.hero = id; return true; } return false; }
@@ -69,10 +75,10 @@ export class Game {
       might: 1.18 ** L('might') * 1.12 ** L('forge'), haste: 0.06 * L('haste'), crit: BASE.crit + 0.04 * L('crit') + (h.crit || 0),
       critDmg: BASE.critDmg + 0.3 * L('critdmg'), reach: 0.07 * L('reach'), boss: 0.15 * L('boss'), element: 0.2 * L('element') + (h.element || 0),
       speed: BASE.speed * (1 + 0.04 * L('boots') + (h.speed || 0)), dash: L('dash2') + (h.dash || 0), dashCd: BASE.dashCd * 0.9 ** L('dash'), dashcut: (h.dashcut || 0) + 0.5 * L('elbows'),
-      mend: L('mend'), revive: L('revive'), gold: 1.2 ** L('gold') * (1 + (h.gold || 0)), keep: BASE.keep + 0.1 * L('keep'),
+      mend: L('mend'), revive: L('revive'), gold: 1.2 ** L('gold') * (1 + (h.gold || 0)), keep: BASE.keep + 0.05 * L('keep'),
       luck: L('luck'), chests: 0.15 * L('chests'), haggle: 1 - 0.15 * L('haggle'), rerolls: L('reroll'), choices: 3 + L('choice'),
       startBoons: L('gift') + biomeOf(this.meta.camp),
-      hush: 1 - 0.08 * L('hush'), clean: LIGHT.clean + 0.02 * L('embers'), thief: LIGHT.thiefTime + 1.5 * L('sprint'), feast: L('feast'), shirt: L('shirt'),
+      hush: 1 - 0.08 * L('hush'), clean: LIGHT.clean + 0.01 * L('embers'), thief: LIGHT.thiefTime + 1.5 * L('sprint'), feast: L('feast'), shirt: L('shirt'),
       kick: 0.15 * L('kick'), trophy: 0.3 * L('trophy'), twice: L('forced'), climb: 0.06 * L('climb'), buddy: L('buddy'),
       weapon: this.meta.weapon, armory: this.meta.armory,
     };
@@ -91,6 +97,7 @@ export class Game {
     if (res.how === 'fell') m.stats.falls++;
     for (const [k, n] of Object.entries(r.seen)) m.seen[k] = (m.seen[k] || 0) + n;
     m.best = Math.max(m.best, r.floor);
+    if (m.armory[r.p.weapon]) m.weapon = r.p.weapon;   // what you chose down there is what you carry
     this.run = null; this.last = res;
     return res;
   }

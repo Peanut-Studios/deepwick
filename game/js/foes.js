@@ -20,7 +20,7 @@ function rest(f, t, state = 'move') { f.state = state; f.t = 0; f.restT = t; f.t
 
 export function stepFoe(run, f, dt) {
   if (f.dead) return;
-  const p = run.p;
+  const p = run.p; run.actor = f.kind;
   // Knockback fades fast.
   if (Math.abs(f.kx) + Math.abs(f.ky) > 4) { run.move(f, f.kx * dt, f.ky * dt); const k = Math.exp(-10 * dt); f.kx *= k; f.ky *= k; }
   f.moving = false;
@@ -46,7 +46,9 @@ export function stepFoe(run, f, dt) {
   // Get around: keep a distance, flutter, or walk up to the hero.
   let dir = a, speed = D.speed;
   if (D.keep) {
-    if (d < D.keep * 0.75) dir = a + Math.PI; else if (d < D.keep * 1.15) { dir = a + (Math.sin(f.id * 7) > 0 ? 1.5 : -1.5); speed *= 0.7; }
+    // The last one in the room loses its nerve: it only sidesteps instead of running from a sword.
+    const alone = run.foes.length === 1 && !run.spawns.length && !f.elite;
+    if (d < D.keep * 0.75 && !alone) { dir = a + Math.PI; speed *= 0.75; } else if (d < D.keep * 1.15) { dir = a + (Math.sin(f.id * 7) > 0 ? 1.5 : -1.5); speed *= alone ? 0.45 : 0.7; }
   }
   if (D.erratic) { f.wob += dt; dir += Math.sin(f.wob * 5 + f.id) * 1.1; }
   if (!D.keep && d < f.r + p.r + 3) speed = 0;
@@ -77,12 +79,14 @@ function flee(run, f, dt) {
 const lungeAct = (run, f, a, v, time, dmg, after, trail = false) => {
   f.state = 'act'; f.t = 0; f.tele = null;
   let struck = false, drop = 0;
+  // The lane stays marked until the attack is over.
+  f.lane = { x: f.x, y: f.y, a, len: Math.min(v * time, 260), w: f.r * 2 };
   f.act = (dt) => {
     f.moving = true;
     if (trail && (drop -= dt) <= 0) { drop = 0.08; run.zones.push({ kind: 'puddle', x: f.x, y: f.y + 3, r: 8, t: 1.6, t0: 1.6, el: 'fire' }); }
     const wall = run.move(f, Math.cos(a) * v * dt, Math.sin(a) * v * dt);
     if (!struck && dist(f, run.p) < f.r + run.p.r) struck = run.hurt(dmg, f.x, f.y, f.kind);
-    if (f.t >= time || wall) after(wall);
+    if (f.t >= time || wall) { f.lane = null; after(wall); }
   };
 };
 

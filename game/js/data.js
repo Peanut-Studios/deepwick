@@ -44,6 +44,8 @@ export const moodOf = (rank) => MOODS.reduce((a, m, i) => (rank >= m.at ? i : a)
 // Growth per floor. Gold grows faster than health, so every purchase counts again deeper down.
 export const HP_GROWTH = 1.242;
 export const GOLD_GROWTH = 1.218;
+// How crowded rooms are in each area, on top of the growth per floor: the last areas must still ask something of a strong hero.
+export const CROWD = [1, 1, 1, 1.05, 1.15, 1.3, 1.5];
 
 // ---------------------------------------------------------------- monsters
 // move: how it moves; act: what it does when ready. wind = seconds of warning before the attack lands.
@@ -108,6 +110,9 @@ export const CLASSES = {
   flask: { name: 'Flask', how: 'Flies over everything and bursts where you aim', dmg: 15, rate: 1.15, range: 118, size: 5, area: 27, crit: 0, knock: 60, move: 0.92 },
   staff: { name: 'Staff', how: 'Bolts that burst on hit', dmg: 9.5, rate: 1.45, range: 190, bspeed: 175, size: 5, area: 22, crit: 0, knock: 35, move: 0.88 },
 };
+// Weapons that send out several at once: how many, and the part of the damage each one does.
+const VOLLEY = { split: [3, 0.42], nightfall: [5, 0.6], halo: [3, 0.62], axe: [2, 1], staff: [2, 0.75], disc: [2, 0.7] };
+export const volley = (w) => VOLLEY[w.trait] || (w.trait === 'twin' && VOLLEY[w.cls]) || [1, 1];
 export const RARITY = [
   { id: 'common', name: 'Common', color: '#c9c4d6', mult: 1, weight: 60 },
   { id: 'rare', name: 'Rare', color: '#6fc3ff', mult: 1.3, weight: 28 },
@@ -121,7 +126,7 @@ export const WEAPONS = {
   cleaver: { name: 'Butcher\'s Friend', cls: 'dagger', rarity: 1, spr: 'weapon_cleaver', trait: 'bleed', text: 'Crits make the target bleed' },
   duelist: { name: 'The Duelist', cls: 'dagger', rarity: 2, spr: 'weapon_duel_sword', trait: 'duel', text: 'Damage +60% when only one foe is near' },
   regular: { name: 'Village Sword', cls: 'sword', rarity: 0, spr: 'weapon_regular_sword' },
-  rusty: { name: 'Rusty Relative', cls: 'sword', rarity: 0, spr: 'weapon_rusty_sword', trait: 'venom', text: 'Hits poison a little' },
+  rusty: { name: 'Rusty Relative', cls: 'sword', rarity: 0, spr: 'weapon_rusty_sword', trait: 'venom', text: 'Hits poison for 35% more over 4 s' },
   saw: { name: 'Sawtooth', cls: 'sword', rarity: 1, spr: 'weapon_saw_sword', trait: 'bleed', text: 'Crits make the target bleed' },
   katana: { name: 'Quiet Katana', cls: 'sword', rarity: 1, spr: 'weapon_katana', trait: 'dashcut', text: 'The first swing after a dash always crits' },
   gem: { name: 'Ruby Edge', cls: 'sword', rarity: 2, spr: 'weapon_red_gem_sword', trait: 'fire', text: 'Hits set foes on fire' },
@@ -198,7 +203,7 @@ export const BOONS = {
   heart: { name: 'Big Heart', max: 3, icon: 'ui_heart_full', text: () => 'One more heart, filled' },
   corpse: { name: 'Corpse Candle', max: 3, icon: 'pumpkin_dude_idle', text: (n) => `Slain foes explode for ${70 * n}% damage` },
   echo: { name: 'Echo', max: 2, icon: 'weapon_double_axe', text: (n) => `Every ${n < 2 ? 'fourth' : 'third'} attack happens twice` },
-  friend: { name: 'Small Friend', max: 3, icon: 'skull', text: (n) => `${n === 1 ? 'A skull circles' : `${n} skulls circle`} you and shoots at foes` },
+  friend: { name: 'Small Friend', max: 3, icon: 'skull', text: (n) => `${n === 1 ? 'A skull circles' : `${n} skulls circle`} you and ${n === 1 ? 'shoots' : 'shoot'} at foes` },
   greed: { name: 'Greed', max: 3, icon: 'coin', text: () => 'Gold +40%' },
   swift: { name: 'Swift Boots', max: 2, icon: 'flask_yellow', text: () => 'Move 12% faster' },
   sip: { name: 'Red Sip', max: 2, icon: 'flask_red', text: (n) => `Every ${n < 2 ? 16 : 10} kills heal half a heart` },
@@ -240,7 +245,7 @@ export const TREE = {
   revive: { name: 'Spare Candle', icon: 'flask_big_red', max: 1, ...g(30000, 1), pos: [-3, 1], need: 'mend', text: 'Once per delve, get up with 2 hearts' },
   // fortune (up)
   gold: { name: 'Deep Pockets', icon: 'coin', max: 20, ...g(20, 1.68), pos: [0, -1], need: 'wick', text: 'Gold +20%' },
-  keep: { name: 'Sewn Purse', icon: 'chest_full_open', max: 4, ...g(100, 2.8), pos: [-1, -2], need: 'gold', text: 'Keep 10% more gold when you fall' },
+  keep: { name: 'Sewn Purse', icon: 'chest_full_open', max: 4, ...g(100, 2.8), pos: [-1, -2], need: 'gold', text: 'Keep 5% more gold when you fall' },
   haggle: { name: 'Haggling', icon: 'doc_idle', max: 3, ...g(200, 2.8), pos: [1, -2], need: 'gold', text: 'The peddler asks 15% less' },
   luck: { name: 'Lucky Charm', icon: 'weapon_golden_sword', max: 5, ...g(500, 2.4), pos: [0, -2], need: 'gold', text: 'Better weapons in chests' },
   chests: { name: 'Treasure Nose', icon: 'chest_empty_open', max: 3, ...g(2000, 3.2), pos: [0, -3], need: 'luck', text: '+15% chance of a second chest on each floor' },
@@ -261,7 +266,7 @@ export const TREE = {
   elbows: { name: 'Elbows', icon: 'weapon_knife', max: 3, ...g(5000, 2.8), pos: [-3, -1], need: 'boots', text: 'Dashing through foes hits them for 50%' },
   shirt: { name: 'Chain Shirt', icon: 'lostknight_idle', max: 1, ...g(60000, 1), pos: [-3, -2], need: 'elbows', text: 'The first hit on every floor does nothing' },
   feast: { name: 'Victory Feast', icon: 'flask_big_red', max: 3, ...g(2500, 3), pos: [-3, 2], need: 'mend', text: 'A dead boss heals one more heart' },
-  embers: { name: 'Light Step', icon: 'torch', max: 4, ...g(250, 2.4), pos: [-2, 2], need: 'brazier', text: 'Clearing a room unhurt feeds the torch 2% more' },
+  embers: { name: 'Light Step', icon: 'torch', max: 4, ...g(250, 2.4), pos: [-2, 2], need: 'brazier', text: 'Clearing a room unhurt feeds the torch 1% more' },
   sprint: { name: 'Long Fingers', icon: 'goblin_idle', max: 3, ...g(700, 2.6), pos: [-2, 3], need: 'gift', text: 'The lamp thief needs 1.5 s longer to dig out' },
   hush: { name: 'Soft Soles', icon: 'skull', max: 6, ...g(350, 2.2), pos: [2, 2], need: 'glow', text: 'Bosses wake up 8% slower' },
   buddy: { name: 'Somebody Small', icon: 'skull', max: 1, ...g(80000, 1), pos: [2, 3], need: 'choice', text: 'A Small Friend comes along on every delve' },
@@ -283,12 +288,15 @@ export const BRAZIER = { budget: 1.5, blood: 2, bloodTorch: 0.4 };   // blood in
 export const LIGHT = {
   clean: 0.07,       // a room cleared without a scratch: part of a full torch
   thief: 0.5,        // catching the lamp thief
+  ember: 6,          // seconds from a burning wall torch when yours is out
   thiefTime: 9,      // seconds before it is gone
 };
 // It hides in one of the rooms on the last floor before each boss.
 export const hasThief = (floor) => floor % AREA === AREA - 1;
 
 // The peddler sells for gold you are still carrying.
+// Prices follow the gold upgrades too (this power of them), so he never becomes pocket change.
+export const SHOP_GREED = 0.8;
 export const SHOP = {
   heal: { name: 'Red Flask', icon: 'flask_big_red', text: 'Heals two hearts', cost: 14 },
   oil: { name: 'Lamp Oil', icon: 'flask_big_yellow', text: 'Torch +25 s', cost: 12 },
